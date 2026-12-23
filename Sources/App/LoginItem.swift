@@ -1,25 +1,33 @@
-import Observation
+import Foundation
 import ServiceManagement
 
 @MainActor
-@Observable
-final class LoginItem
+final class LoginItem: ObservableObject
 {
-    private(set) var status = SMAppService.mainApp.status
-    private(set) var problem: String?
+    @Published private(set) var isOn = false
+    @Published private(set) var needsApproval = false
+    @Published private(set) var problem: String?
 
-    var isOn: Bool
+    init()
     {
-        status == .enabled || status == .requiresApproval
+        refresh()
     }
 
-    var needsApproval: Bool
+    var canBeSet: Bool
     {
-        status == .requiresApproval
+        if #available(macOS 13.0, *)
+        {
+            return true
+        }
+        return false
     }
 
     func set(_ on: Bool)
     {
+        guard #available(macOS 13.0, *) else
+        {
+            return
+        }
         problem = nil
         do
         {
@@ -41,6 +49,19 @@ final class LoginItem
 
     func refresh()
     {
-        status = SMAppService.mainApp.status
+        if #available(macOS 13.0, *)
+        {
+            let status = SMAppService.mainApp.status
+            isOn = status == .enabled || status == .requiresApproval
+            needsApproval = status == .requiresApproval
+        }
+    }
+
+    func openSystemSettings()
+    {
+        if #available(macOS 13.0, *)
+        {
+            SMAppService.openSystemSettingsLoginItems()
+        }
     }
 }

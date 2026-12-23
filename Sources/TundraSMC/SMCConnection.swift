@@ -1,14 +1,8 @@
 import Foundation
 import IOKit
 
-final class SMCConnection
+final class SMCConnection: SMCAccess
 {
-    struct Value
-    {
-        var type: String
-        var bytes: [UInt8]
-    }
-
     private enum Offset
     {
         static let key = 0
@@ -16,6 +10,7 @@ final class SMCConnection
         static let infoType = 32
         static let result = 40
         static let command = 42
+        static let index = 44
         static let bytes = 48
         static let total = 80
     }
@@ -24,14 +19,17 @@ final class SMCConnection
     {
         case read = 5
         case write = 6
+        case keyAtIndex = 8
         case keyInfo = 9
     }
 
     private static let selector: UInt32 = 2
     private static let mostBytes = 32
+    private static let refused: UInt8 = 0x82
+    private static let noSuchKey: UInt8 = 0x84
 
     private let connection: io_connect_t
-    private var knownKeys: [String: (size: UInt32, type: String)] = [:]
+    private var knownKeys: [String: SMCInfo] = [:]
 
     init() throws
     {
@@ -58,29 +56,28 @@ final class SMCConnection
         IOServiceClose(connection)
     }
 
-    func read(_ key: String) throws -> Value
+    func read(_ key: String) throws -> SMCValue
     {
-        let info = try keyInfo(key)
+        let info = try info(key)
         var block = try Self.block(key, .read)
-        Self.put(info.size, at: Offset.infoSize, in: &block)
+        Self.put(UInt32(info.size), at: Offset.infoSize, in: &block)
         let answer = try call(block, key: key)
-        return Value(type: info.type, bytes: Array(answer[Offset.bytes..<Offset.bytes + Int(info.size)]))
+        return SMCValue(type: info.type, bytes: Array(answer[Offset.bytes..<Offset.bytes + info.size]))
     }
 
     func write(_ key: String, type: String, bytes: [UInt8]) throws
     {
-        let info = try keyInfo(key)
-        guard info.type == type, Int(info.size) == bytes.count else
+        guard try info(key) == SMCInfo(type: type, size: bytes.count) else
         {
             throw HardwareError(text: "\(key) is not the kind of value expected.")
         }
         var block = try Self.block(key, .write)
-        Self.put(info.size, at: Offset.infoSize, in: &block)
+        Self.put(UInt32(bytes.count), at: Offset.infoSize, in: &block)
         block.replaceSubrange(Offset.bytes..<Offset.bytes + bytes.count, with: bytes)
         _ = try call(block, key: key)
     }
 
-    private func keyInfo(_ key: String) throws -> (size: UInt32, type: String)
+    func info(_ key: String) throws -> SMCInfo
     {
         if let known = knownKeys[key]
         {
@@ -92,11 +89,21 @@ final class SMCConnection
         {
             throw HardwareError(text: "\(key) has an impossible size.")
         }
-        let code = Self.number(at: Offset.infoType, in: answer)
-        let letters = [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: code >> $0) }
-        let info = (size: size, type: String(decoding: letters, as: UTF8.self))
+        let info = SMCInfo(type: Self.letters(at: Offset.infoType, in: answer), size: Int(size))
         knownKeys[key] = info
         return info
+    }
+
+    func keys() throws -> [String]
+    {
+        let count = try read("#KEY").bytes.reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
+        return try wholeList(Int(count))
+        { index in
+            var block = [UInt8](repeating: 0, count: Offset.total)
+            block[Offset.command] = Command.keyAtIndex.rawValue
+            Self.put(UInt32(index), at: Offset.index, in: &block)
+            return Self.letters(at: Offset.key, in: try call(block, key: "key number \(index)"))
+        }
     }
 
     private func call(_ block: [UInt8], key: String) throws -> [UInt8]
@@ -110,9 +117,22 @@ final class SMCConnection
         }
         guard answer[Offset.result] == 0 else
         {
-            throw HardwareError(text: "The SMC refused \(key) (\(String(answer[Offset.result], radix: 16))).")
+            throw Self.error(for: answer[Offset.result], key: key)
         }
         return answer
+    }
+
+    private static func error(for result: UInt8, key: String) -> HardwareError
+    {
+        switch result
+        {
+        case refused:
+            return HardwareError(text: "The SMC refused \(key) for now.", kind: .refused)
+        case noSuchKey:
+            return HardwareError(text: "This Mac has no \(key).", kind: .noSuchKey)
+        default:
+            return HardwareError(text: "The SMC could not do \(key) (\(String(result, radix: 16))).")
+        }
     }
 
     private static func block(_ key: String, _ command: Command) throws -> [UInt8]
@@ -136,33 +156,14 @@ final class SMCConnection
         }
     }
 
+    private static func letters(at offset: Int, in block: [UInt8]) -> String
+    {
+        let code = number(at: offset, in: block)
+        return String(decoding: [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: code >> $0) }, as: UTF8.self)
+    }
+
     private static func number(at offset: Int, in block: [UInt8]) -> UInt32
     {
         block.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: offset, as: UInt32.self) }
-    }
-}
-
-enum SMCNumber
-{
-    static func decode(type: String, bytes: [UInt8]) -> Double?
-    {
-        switch (type, bytes.count)
-        {
-        case ("flt ", 4):
-            let bits = bytes.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }
-            let value = Double(Float(bitPattern: UInt32(littleEndian: bits)))
-            return value.isFinite ? value : nil
-        case ("sp78", 2):
-            return Double(Int16(bitPattern: UInt16(bytes[0]) << 8 | UInt16(bytes[1]))) / 256
-        case ("ui8 ", 1):
-            return Double(bytes[0])
-        default:
-            return nil
-        }
-    }
-
-    static func floatBytes(_ value: Double) -> [UInt8]
-    {
-        withUnsafeBytes(of: Float(value).bitPattern.littleEndian) { Array($0) }
     }
 }

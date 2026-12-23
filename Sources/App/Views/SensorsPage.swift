@@ -2,36 +2,39 @@ import SwiftUI
 
 struct SensorsPage: View
 {
-    @Environment(AppModel.self) private var model
-    @Environment(Preferences.self) private var preferences
+    private static let mostRows = 16
+
+    @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var preferences: Preferences
 
     var body: some View
     {
-        Form
+        PageForm
         {
             if let problem = model.problem
             {
-                Section { ProblemView(problem: problem) }
+                PageSection { ProblemView(problem: problem) }
             }
             else if let status = model.status
             {
-                let values = Dictionary(status.sensors.map { ($0.id, $0.celsius) }, uniquingKeysWith: { first, _ in first })
-                if values.isEmpty
+                if status.fans.isEmpty
+                {
+                    PageSection { NoFanView() }
+                }
+                let sensors = status.knownSensors
+                if sensors.isEmpty
                 {
                     Text("This Mac has none of the sensors Tundra knows.")
                         .foregroundStyle(.secondary)
                 }
                 ForEach(SensorGroup.allCases, id: \.self)
                 { group in
-                    let sensors = Sensor.all.filter { $0.group == group && values[$0.id] != nil }
-                    if !sensors.isEmpty
+                    let members = sensors.filter { $0.group == group }
+                    if !members.isEmpty
                     {
-                        Section(group.rawValue)
+                        PageSection(group.rawValue)
                         {
-                            ForEach(sensors)
-                            { sensor in
-                                row(sensor, celsius: values[sensor.id])
-                            }
+                            rows(members, in: status)
                         }
                     }
                 }
@@ -43,9 +46,49 @@ struct SensorsPage: View
         }
     }
 
+    @ViewBuilder
+    private func rows(_ sensors: [Sensor], in status: HelperStatus) -> some View
+    {
+        let isCrowded = sensors.count > Self.mostRows
+        ForEach(isCrowded ? Array(sensors.prefix(1)) : sensors)
+        { sensor in
+            row(sensor, celsius: status.temperature(sensor))
+        }
+        if isCrowded
+        {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 6)], spacing: 6)
+            {
+                ForEach(sensors.dropFirst())
+                { sensor in
+                    tile(sensor, celsius: status.temperature(sensor))
+                }
+            }
+            .padding(.vertical, 2)
+        }
+    }
+
+    private func tile(_ sensor: Sensor, celsius: Double?) -> some View
+    {
+        HStack(spacing: 4)
+        {
+            Text(sensor.name.split(separator: " ").last ?? "")
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 0)
+            Text(preferences.unit.text(celsius))
+        }
+        .font(.callout.monospacedDigit())
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 6))
+        .help(sensor.name)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(sensor.name)
+        .accessibilityValue(preferences.unit.spoken(celsius))
+    }
+
     private func row(_ sensor: Sensor, celsius: Double?) -> some View
     {
-        LabeledContent(sensor.name)
+        PageRow(sensor.name)
         {
             HStack(spacing: 12)
             {

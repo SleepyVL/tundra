@@ -52,18 +52,33 @@ enum MenuBarContent: String, CaseIterable, Identifiable
         }
     }
 
+    static func choices(hasFans: Bool) -> [MenuBarContent]
+    {
+        allCases.filter { $0.fitting(hasFans: hasFans) == $0 }
+    }
+
+    func fitting(hasFans: Bool) -> MenuBarContent
+    {
+        hasFans || self == .iconOnly ? self : .temperature
+    }
+
     func text(for status: HelperStatus?, unit: TemperatureUnit) -> String
     {
-        guard let status, self != .iconOnly else
+        guard let status else
+        {
+            return ""
+        }
+        let shown = fitting(hasFans: !status.fans.isEmpty)
+        guard shown != .iconOnly else
         {
             return ""
         }
         var parts: [String] = []
-        if self != .speed
+        if shown != .speed
         {
             parts.append(unit.text(status.temperature(.hottestCore)))
         }
-        if self != .temperature
+        if shown != .temperature
         {
             parts.append(Format.speed(status.fans.compactMap(\.speed).max()))
         }
@@ -92,11 +107,6 @@ enum Format
         let script = "\(bundlePath)/Contents/Resources/install.sh"
         return "sudo '\(script.replacingOccurrences(of: "'", with: "'\\''"))'"
     }
-
-    static func fanName(_ index: Int) -> String
-    {
-        index == 0 ? "Left fan" : "Right fan"
-    }
 }
 
 extension FanMode
@@ -116,18 +126,18 @@ extension FanMode
         }
     }
 
-    var explanation: String
+    func explanation(fanCount: Int) -> String
     {
         switch self
         {
         case .automatic:
             return "macOS decides, as if Tundra were not here."
         case .fullBlast:
-            return "Both fans at the fastest speed Apple allows."
+            return "\(FanNames.all(fanCount).startingSentence) at the fastest speed Apple allows."
         case .beyondLimit:
             return "Faster than Apple allows. Louder, and may wear the fans out sooner."
         case .custom:
-            return "Your own fixed speed or temperature curve for each fan."
+            return fanCount == 1 ? "Your own fixed speed or temperature curve." : "Your own fixed speed or temperature curve for each fan."
         }
     }
 
@@ -138,7 +148,7 @@ extension FanMode
         case .automatic:
             return "laptopcomputer"
         case .fullBlast:
-            return "fan.fill"
+            return Symbol.name("fan.fill")
         case .beyondLimit:
             return "exclamationmark.triangle.fill"
         case .custom:

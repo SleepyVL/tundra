@@ -20,7 +20,7 @@ done
 APP_NAME="Tundra"
 BUNDLE_ID="uk.stewart.tundra"
 HELPER_NAME="tundra-helper"
-MINIMUM="26.0"
+MINIMUM="12.0"
 VERSION=$(sed -n 's/.*static let version = "\(.*\)"/\1/p' Sources/TundraCore/Version.swift)
 
 sdk_major()
@@ -79,7 +79,7 @@ if [ "$TEST" -eq 1 ]; then
         [ "$(basename "$file")" = "HelperMain.swift" ] || LOGIC+=("$file")
     done
     compile "$ARCH" build/TundraTests -framework IOKit "${CORE[@]}" "${SMC[@]}" "${LOGIC[@]}" \
-        Sources/App/HelperClient.swift Sources/App/Formatting.swift Tests/*.swift
+        Sources/App/HelperClient.swift Sources/App/Formatting.swift Sources/App/LocalReader.swift Sources/App/Symbols.swift Tests/*.swift
     echo "Running the tests"
     echo
     build/TundraTests build/parts/helper-under-test
@@ -132,7 +132,8 @@ PLIST
 echo "  compiling the helper"
 universal "$CONTENTS/Helpers/$HELPER_NAME" -framework IOKit "${CORE[@]}" "${SMC[@]}" "${HELPER[@]}"
 echo "  compiling the app"
-universal "$CONTENTS/MacOS/$APP_NAME" -framework AppKit -framework SwiftUI -framework ServiceManagement "${CORE[@]}" "${APP[@]}"
+universal "$CONTENTS/MacOS/$APP_NAME" -framework AppKit -framework SwiftUI -framework ServiceManagement -framework IOKit \
+    "${CORE[@]}" "${SMC[@]}" "${APP[@]}"
 rm -rf build/parts
 
 echo "  checking privacy"
@@ -145,4 +146,4 @@ codesign --force --sign - --options runtime "$BUNDLE"
 echo
 echo "Built $BUNDLE"
 echo "Try it with pretend fans:  Tools/simulate.sh"
-echo "Install the helper on the MacBook Pro:  sudo ./install.sh"
+echo "Install the helper on a MacBook with fans:  sudo ./install.sh"

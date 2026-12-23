@@ -13,14 +13,19 @@ struct HelperOptions: Equatable
       --socket <path>        where to put the socket
       --settings <path>      where the settings are kept
       --simulate             pretend fans, needs --socket and --settings
-      --simulate-heat        with --simulate, a processor stuck at 97 degrees
+      --simulate-mac <name>  with --simulate, which Mac to pretend to be:
+                             \(PretendMac.allCases.map(\.rawValue).joined(separator: ", "))
+      --simulate-heat        with --simulate, a processor stuck 2 degrees above the hot mark
       --state <path>         with --simulate, writes what the pretend fans are doing to this file
+      --check                say whether the fans of this Mac can be controlled, and change nothing (needs root)
       --give-back            give the fans back to macOS, then leave (needs root)
       --version              print the version
     """
 
     var simulate = false
     var simulateHeat = false
+    var simulatedMac = PretendMac.intel
+    var check = false
     var giveBack = false
     var showVersion = false
     var showHelp = false
@@ -42,6 +47,15 @@ struct HelperOptions: Equatable
                 simulate = true
             case "--simulate-heat":
                 simulateHeat = true
+            case "--simulate-mac":
+                let name = try Self.value(of: option, from: &rest)
+                guard let mac = PretendMac(rawValue: name) else
+                {
+                    throw Problem(text: "There is no pretend Mac called \(name).")
+                }
+                simulatedMac = mac
+            case "--check":
+                check = true
             case "--give-back":
                 giveBack = true
             case "--version":
@@ -65,13 +79,17 @@ struct HelperOptions: Equatable
             }
         }
 
-        if simulate && !(given.contains("--socket") && given.contains("--settings"))
+        if simulate && !check && !(given.contains("--socket") && given.contains("--settings"))
         {
             throw Problem(text: "--simulate needs --socket and --settings.")
         }
-        if !simulate && (statePath != nil || simulateHeat)
+        if !simulate && (statePath != nil || simulateHeat || given.contains("--simulate-mac"))
         {
-            throw Problem(text: "--state and --simulate-heat only work with --simulate.")
+            throw Problem(text: "--state, --simulate-heat and --simulate-mac only work with --simulate.")
+        }
+        if check && giveBack
+        {
+            throw Problem(text: "--check changes nothing, so it does not go with --give-back.")
         }
         if simulate && giveBack
         {

@@ -2,14 +2,14 @@ import SwiftUI
 
 struct ModeList: View
 {
-    @Environment(AppModel.self) private var model
+    @EnvironmentObject private var model: AppModel
     let isCompact: Bool
 
     var body: some View
     {
         VStack(spacing: 2)
         {
-            ForEach(FanMode.allCases, id: \.self)
+            ForEach(model.status?.modes ?? [], id: \.self)
             { mode in
                 Button
                 {
@@ -21,7 +21,7 @@ struct ModeList: View
                 }
                 .buttonStyle(ModeButtonStyle())
                 .accessibilityLabel(mode.name)
-                .accessibilityHint(mode.explanation)
+                .accessibilityHint(mode.explanation(fanCount: model.status?.fans.count ?? 0))
                 .accessibilityAddTraits(isChosen(mode) ? .isSelected : [])
             }
         }
@@ -47,7 +47,7 @@ struct ModeList: View
                 Text(mode.name)
                 if !isCompact || mode == .beyondLimit
                 {
-                    Text(mode.explanation)
+                    Text(mode.explanation(fanCount: model.status?.fans.count ?? 0))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -77,6 +77,7 @@ struct ModeList: View
 
 private struct ModeButtonStyle: ButtonStyle
 {
+    @Environment(\.isEnabled) private var isEnabled
     @State private var isHovered = false
 
     func makeBody(configuration: Configuration) -> some View
@@ -85,7 +86,17 @@ private struct ModeButtonStyle: ButtonStyle
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
             .contentShape(.rect(cornerRadius: 10))
-            .background(.primary.opacity(configuration.isPressed ? 0.12 : isHovered ? 0.06 : 0), in: .rect(cornerRadius: 10))
+            .background(.primary.opacity(shade(isPressed: configuration.isPressed)), in: .rect(cornerRadius: 10))
+            .opacity(isEnabled ? 1 : 0.45)
             .onHover { isHovered = $0 }
+    }
+
+    private func shade(isPressed: Bool) -> Double
+    {
+        guard isEnabled else
+        {
+            return 0
+        }
+        return isPressed ? 0.12 : isHovered ? 0.06 : 0
     }
 }

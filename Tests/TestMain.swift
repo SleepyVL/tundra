@@ -70,6 +70,11 @@ enum TestMain
         ruleTests()
         heatTests()
         smcTests()
+        macTests()
+        holdTests()
+        giveBackTests()
+        discoveryTests()
+        compatibilityTests()
         optionTests()
         appTests()
         if CommandLine.arguments.count > 1

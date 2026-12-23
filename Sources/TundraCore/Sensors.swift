@@ -1,6 +1,6 @@
 import Foundation
 
-enum SensorGroup: String, CaseIterable, Sendable
+enum SensorGroup: String, Codable, CaseIterable, Sendable
 {
     case processor = "Processor"
     case graphics = "Graphics"
@@ -12,11 +12,11 @@ enum SensorGroup: String, CaseIterable, Sendable
 struct Sensor: Identifiable, Equatable, Sendable
 {
     let id: String
-    let key: String
+    let key: String?
     let name: String
     let group: SensorGroup
 
-    init(_ id: String, _ key: String, _ name: String, _ group: SensorGroup)
+    init(_ id: String, _ key: String?, _ name: String, _ group: SensorGroup)
     {
         self.id = id
         self.key = key
@@ -28,12 +28,15 @@ struct Sensor: Identifiable, Equatable, Sendable
     static let graphicsCard = Sensor("graphics-card", "TGDD", "Graphics card", .graphics)
     static let battery = Sensor("battery-hottest", "TB0T", "Battery", .battery)
 
-    static let cores = (1...8).map
+    static let graphicsHottest = Sensor("graphics-hottest", nil, "Hottest graphics sensor", .graphics)
+    static let graphicsIntel = Sensor("graphics-intel", "TCGC", "Intel built-in graphics", .graphics)
+
+    static let intelCores = (0...8).map
     { number in
         Sensor("processor-core-\(number)", "TC\(number)C", "Core \(number)", .processor)
     }
 
-    static let all: [Sensor] = [hottestCore] + cores + [
+    static let intel: [Sensor] = [hottestCore] + intelCores + [
         Sensor("processor-nearby", "TC0P", "Next to the processor", .processor),
         Sensor("processor-tcsa", "TCSA", "System agent", .processor),
         Sensor("processor-tcxc", "TCXC", "Processor sensor (TCXC)", .processor),
@@ -43,7 +46,7 @@ struct Sensor: Identifiable, Equatable, Sendable
 
         graphicsCard,
         Sensor("graphics-nearby", "TG0P", "Next to the graphics card", .graphics),
-        Sensor("graphics-intel", "TCGC", "Intel built-in graphics", .graphics),
+        graphicsIntel,
         Sensor("graphics-tg1p", "TG1P", "Graphics sensor (TG1P)", .graphics),
         Sensor("graphics-tgde", "TGDE", "Graphics sensor (TGDE)", .graphics),
         Sensor("graphics-tgdf", "TGDF", "Graphics sensor (TGDF)", .graphics),
@@ -81,12 +84,18 @@ struct Sensor: Identifiable, Equatable, Sendable
         Sensor("other-tf0s", "TF0S", "Unknown sensor (TF0S)", .other)
     ]
 
-    private static let byID = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
-
-    static func find(_ id: String) -> Sensor?
-    {
-        byID[id]
-    }
+    static let appleSilicon: [Sensor] = [
+        battery,
+        Sensor("battery-1", "TB1T", "Battery sensor 1", .battery),
+        Sensor("battery-2", "TB2T", "Battery sensor 2", .battery),
+        Sensor("airflow-left", "TaLP", "Left airflow", .airflow),
+        Sensor("airflow-right", "TaRF", "Right airflow", .airflow),
+        Sensor("other-wifi", "TW0P", "Next to the Wi-Fi card", .other),
+        Sensor("other-palm-1", "Ts0P", "Palm rest 1", .other),
+        Sensor("other-palm-2", "Ts1P", "Palm rest 2", .other),
+        Sensor("other-th0a", "TH0a", "Storage sensor (TH0a)", .other),
+        Sensor("other-th0b", "TH0b", "Storage sensor (TH0b)", .other)
+    ]
 
     static func isReal(_ celsius: Double) -> Bool
     {

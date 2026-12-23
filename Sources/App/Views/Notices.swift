@@ -2,14 +2,14 @@ import SwiftUI
 
 struct ProblemView: View
 {
-    @Environment(AppModel.self) private var model
+    @EnvironmentObject private var model: AppModel
     let problem: HelperProblem
 
     var body: some View
     {
         VStack(alignment: .leading, spacing: 8)
         {
-            Label(problem.title, systemImage: "fan.slash")
+            Label(problem.title, systemImage: Symbol.name("fan.slash"))
                 .font(.headline)
             if let command = model.installCommand
             {
@@ -26,6 +26,61 @@ struct ProblemView: View
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct NoFanView: View
+{
+    var body: some View
+    {
+        VStack(alignment: .leading, spacing: 4)
+        {
+            Text("This MacBook has no fan")
+                .font(.headline)
+            Text("There is nothing to control, so Tundra only shows its temperatures.")
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct TemperatureSummary: View
+{
+    @EnvironmentObject private var preferences: Preferences
+    let status: HelperStatus
+
+    var body: some View
+    {
+        HStack(spacing: 8)
+        {
+            reading("Hottest core", .hottestCore)
+            reading(graphics == .graphicsCard ? "Graphics card" : "Graphics", graphics)
+            reading("Battery", .battery)
+        }
+    }
+
+    private var graphics: Sensor
+    {
+        [.graphicsCard, .graphicsHottest, .graphicsIntel].first { sensor in status.sensors.contains { $0.id == sensor.id } } ?? .graphicsHottest
+    }
+
+    private func reading(_ name: String, _ sensor: Sensor) -> some View
+    {
+        let celsius = status.temperature(sensor)
+        return VStack(alignment: .leading, spacing: 1)
+        {
+            Text(name)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text(preferences.unit.text(celsius))
+                .font(.title2.weight(.medium).monospacedDigit())
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(name)
+        .accessibilityValue(preferences.unit.spoken(celsius))
     }
 }
 
@@ -59,7 +114,7 @@ struct CommandBox: View
         {
             if isCopied
             {
-                try? await Task.sleep(for: .seconds(2))
+                await AppModel.pause(2)
                 isCopied = false
             }
         }
@@ -68,7 +123,7 @@ struct CommandBox: View
 
 struct WarningList: View
 {
-    @Environment(AppModel.self) private var model
+    @EnvironmentObject private var model: AppModel
 
     var body: some View
     {
@@ -78,7 +133,7 @@ struct WarningList: View
         }
         ForEach(model.warnings, id: \.text)
         { warning in
-            strip(warning.text, symbol: symbol(warning.kind), colour: warning.kind == .heatProtection ? .red : .orange,
+            strip(warning.text, symbol: symbol(warning.kind), colour: colour(warning.kind),
                   canTryAgain: warning.fan != nil)
         }
         if model.isOldHelper, let command = model.installCommand
@@ -113,12 +168,27 @@ struct WarningList: View
         .accessibilityElement(children: .contain)
     }
 
+    private func colour(_ kind: Warning.Kind) -> Color
+    {
+        switch kind
+        {
+        case .waiting:
+            return .secondary
+        case .heatProtection:
+            return .red
+        default:
+            return .orange
+        }
+    }
+
     private func symbol(_ kind: Warning.Kind) -> String
     {
         switch kind
         {
+        case .waiting:
+            return "hourglass"
         case .heatProtection:
-            return "thermometer.high"
+            return Symbol.name("thermometer.high")
         case .otherProgram:
             return "arrow.triangle.2.circlepath"
         case .readOnly:

@@ -1,36 +1,42 @@
-import ServiceManagement
+import AppKit
 import SwiftUI
 
 struct SettingsPage: View
 {
-    @Environment(AppModel.self) private var model
-    @Environment(Preferences.self) private var preferences
-    @State private var loginItem = LoginItem()
+    @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var preferences: Preferences
+    @StateObject private var loginItem = LoginItem()
 
     var body: some View
     {
-        @Bindable var preferences = preferences
-        Form
+        PageForm
         {
-            Section("Menu bar")
+            PageSection("Menu bar")
             {
-                Picker("Show", selection: $preferences.menuBar)
+                Picker("Show", selection: menuBar)
                 {
-                    ForEach(MenuBarContent.allCases) { Text($0.name).tag($0) }
+                    ForEach(MenuBarContent.choices(hasFans: hasFans)) { Text($0.name).tag($0) }
                 }
             }
-            Section("General")
+            PageSection("General")
             {
                 Picker("Temperatures in", selection: $preferences.unit)
                 {
                     ForEach(TemperatureUnit.allCases) { Text($0.name).tag($0) }
                 }
-                Toggle("Open at login", isOn: Binding { loginItem.isOn } set: { loginItem.set($0) })
+                if loginItem.canBeSet
+                {
+                    Toggle("Open at login", isOn: Binding { loginItem.isOn } set: { loginItem.set($0) })
+                }
+                else
+                {
+                    PageRow("Open at login") { Text("Add Tundra in System Preferences, Users & Groups, Login Items").foregroundStyle(.secondary) }
+                }
                 if loginItem.needsApproval
                 {
-                    LabeledContent("macOS wants you to allow this first")
+                    PageRow("macOS wants you to allow this first")
                     {
-                        Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() }
+                        Button("Open Login Items") { loginItem.openSystemSettings() }
                     }
                 }
                 if let problem = loginItem.problem
@@ -39,29 +45,34 @@ struct SettingsPage: View
                         .foregroundStyle(.secondary)
                 }
             }
-            Section
+            if !model.isReadingItself
             {
-                if let problem = model.problem
+                PageSection("Helper", footer: "The helper does the work, so your fan mode carries on with this app closed.")
                 {
-                    ProblemView(problem: problem)
+                    if let problem = model.problem
+                    {
+                        ProblemView(problem: problem)
+                    }
+                    else if let status = model.status
+                    {
+                        PageRow("State", value: state(status))
+                        PageRow("Version", value: status.helperVersion)
+                    }
                 }
-                else if let status = model.status
-                {
-                    LabeledContent("State", value: state(status))
-                    LabeledContent("Version", value: status.helperVersion)
-                }
-            }
-            header:
-            {
-                Text("Helper")
-            }
-            footer:
-            {
-                Text("The helper does the work, so your fan mode carries on with this app closed.")
             }
         }
         .onAppear { loginItem.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in loginItem.refresh() }
+    }
+
+    private var hasFans: Bool
+    {
+        model.status?.fans.isEmpty != true
+    }
+
+    private var menuBar: Binding<MenuBarContent>
+    {
+        Binding { preferences.menuBar.fitting(hasFans: hasFans) } set: { preferences.menuBar = $0 }
     }
 
     private func state(_ status: HelperStatus) -> String

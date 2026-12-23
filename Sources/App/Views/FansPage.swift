@@ -2,47 +2,45 @@ import SwiftUI
 
 struct FansPage: View
 {
-    @Environment(AppModel.self) private var model
+    @EnvironmentObject private var model: AppModel
 
     var body: some View
     {
-        Form
+        PageForm
         {
             if let problem = model.problem
             {
-                Section { ProblemView(problem: problem) }
+                PageSection { ProblemView(problem: problem) }
             }
             else if let status = model.status
             {
                 if !model.warnings.isEmpty || model.refusal != nil || model.isOldHelper
                 {
-                    Section { WarningList() }
+                    PageSection { WarningList() }
                 }
-                Section
+                if status.fans.isEmpty
                 {
-                    HStack(spacing: 24)
+                    PageSection { NoFanView() }
+                    PageSection("Temperatures") { TemperatureSummary(status: status) }
+                }
+                else
+                {
+                    PageSection { FanGauges(status: status) }
+                    PageSection("Mode")
                     {
-                        ForEach(status.fans.indices, id: \.self)
-                        { index in
-                            FanGauge(name: Format.fanName(index), fan: status.fans[index])
-                        }
+                        ModeList(isCompact: false)
+                            .padding(.horizontal, -8)
                     }
-                    .padding(.vertical, 4)
                 }
-                Section("Mode")
+                if model.settings.mode == .beyondLimit, let ceiling = status.beyondCeiling
                 {
-                    ModeList(isCompact: false)
-                        .padding(.horizontal, -8)
-                }
-                if model.settings.mode == .beyondLimit
-                {
-                    BeyondEditor(limits: status.fans.compactMap(\.limits))
+                    BeyondEditor(limits: status.fans.compactMap(\.limits), ceiling: ceiling)
                 }
                 if model.settings.mode == .custom
                 {
                     ForEach(status.fans.indices, id: \.self)
                     { index in
-                        PlanEditor(index: index, limits: status.fans[index].limits)
+                        PlanEditor(index: index, status: status)
                     }
                 }
             }
@@ -54,37 +52,69 @@ struct FansPage: View
     }
 }
 
-private struct BeyondEditor: View
+private struct FanGauges: View
 {
-    @Environment(AppModel.self) private var model
-    let limits: [FanLimits]
+    let status: HelperStatus
 
     var body: some View
     {
-        let lowest = limits.map(\.maximum).max() ?? Limits.ceiling - 100
-        Section
+        Group
         {
-            SettingSlider(name: "Both fans at", range: lowest...Limits.ceiling, step: 50, text: Format.speed,
+            if status.fans.count <= 2
+            {
+                HStack(spacing: 24) { gauges }
+            }
+            else
+            {
+                VStack(spacing: 14) { gauges }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private var gauges: some View
+    {
+        ForEach(status.fans.indices, id: \.self)
+        { index in
+            FanGauge(name: FanNames.title(index, of: status.fans.count), fan: status.fans[index], beyondCeiling: status.beyondCeiling)
+        }
+    }
+}
+
+private struct BeyondEditor: View
+{
+    @EnvironmentObject private var model: AppModel
+    let limits: [FanLimits]
+    let ceiling: Double
+
+    var body: some View
+    {
+        let lowest = min(limits.map(\.maximum).max() ?? ceiling, ceiling - 100)
+        PageSection("Speed past Apple's limit", footer: footer)
+        {
+            SettingSlider(name: "\(FanNames.all(limits.count).startingSentence) at", range: lowest...ceiling, step: 50, text: Format.speed,
                           value: Binding { model.settings.beyondSpeed } set: { speed in model.change(after: 0.3) { $0.beyondSpeed = speed } })
                 .tint(.orange)
         }
-        header:
-        {
-            Text("Speed past Apple's limit")
-        }
-        footer:
-        {
-            Text("Apple stops these fans at \(limits.map { Format.speed($0.maximum) }.joined(separator: " and ")). Running faster is louder and may wear them out sooner. It stays on until you choose another mode.")
-        }
+    }
+
+    private var footer: String
+    {
+        "Apple stops these fans at \(limits.map { Format.speed($0.maximum) }.joined(separator: " and ")). Running faster is louder and may wear them out sooner. It stays on until you choose another mode."
     }
 }
 
 private struct PlanEditor: View
 {
-    @Environment(AppModel.self) private var model
-    @Environment(Preferences.self) private var preferences
+    @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var preferences: Preferences
     let index: Int
-    let limits: FanLimits?
+    let status: HelperStatus
+
+    private var limits: FanLimits?
+    {
+        status.fans[index].limits
+    }
 
     private var plan: FanPlan
     {
@@ -93,7 +123,7 @@ private struct PlanEditor: View
 
     var body: some View
     {
-        Section(Format.fanName(index))
+        PageSection(FanNames.title(index, of: status.fans.count))
         {
             Picker("Speed", selection: value(\.kind, delay: 0))
             {
@@ -117,7 +147,7 @@ private struct PlanEditor: View
     @ViewBuilder
     private func fixedControls(_ limits: FanLimits) -> some View
     {
-        SettingSlider(name: "Always at", range: limits.minimum...Limits.ceiling, step: 50, text: Format.speed, value: value(\.fixedSpeed))
+        SettingSlider(name: "Always at", range: limits.minimum...max(status.beyondCeiling ?? 0, limits.maximum), step: 50, text: Format.speed, value: value(\.fixedSpeed))
         if plan.fixedSpeed > limits.maximum
         {
             Label("Past Apple's limit of \(Format.speed(limits.maximum)). Louder, and may wear the fan out sooner.",
@@ -150,13 +180,18 @@ private struct PlanEditor: View
         SettingSlider(name: "Apple's limit from", range: range.lowerBound + Limits.smallestCurveSpan...range.upperBound, step: 1,
                       text: unit.text, spoken: unit.spoken, value: fullTemperature)
         CurveGraph(curve: plan.curve, limits: limits, unit: unit,
-                   temperature: Sensor.find(plan.curve.sensor).flatMap { model.status?.temperature($0) })
+                   temperature: status.temperature(plan.curve.sensor))
     }
 
     private var choices: [Sensor]
     {
-        let reading = Set(model.status?.sensors.map(\.id) ?? [])
-        return Sensor.all.filter { reading.contains($0.id) || $0.id == plan.curve.sensor }
+        let known = status.knownSensors
+        let chosen = plan.curve.sensor
+        if known.contains(where: { $0.id == chosen })
+        {
+            return known
+        }
+        return known + [Sensor.intel.first { $0.id == chosen } ?? Sensor(chosen, nil, "A sensor that is not reading", .other)]
     }
 
     private func value<Value>(_ path: WritableKeyPath<FanPlan, Value>, delay: Double = 0.3) -> Binding<Value>
@@ -211,7 +246,7 @@ struct SettingSlider: View
 
     var body: some View
     {
-        LabeledContent(name)
+        PageRow(name)
         {
             HStack
             {

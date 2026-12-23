@@ -5,6 +5,27 @@ func customSettings(_ left: FanPlan = FanPlan(), _ right: FanPlan = FanPlan()) -
     TundraSettings(mode: .custom, fans: [left, right])
 }
 
+extension MacAbilities
+{
+    static let measured = MacAbilities(fanCount: 2, beyondCeiling: 7500, heat: .intel, movesTogether: false, sensors: Sensor.intel)
+}
+
+extension TundraSettings
+{
+    func checked() throws -> TundraSettings
+    {
+        try checked(for: .measured)
+    }
+}
+
+extension FanCurve
+{
+    func checked() throws -> FanCurve
+    {
+        try checked(for: .measured)
+    }
+}
+
 func fixedPlan(_ speed: Double) -> FanPlan
 {
     FanPlan(kind: .fixed, fixedSpeed: speed)
@@ -81,9 +102,9 @@ func settingsTests()
 
     test("sensors: every id and key appears once, and every key is four letters")
     {
-        expectEqual(Set(Sensor.all.map(\.id)).count, Sensor.all.count)
-        expectEqual(Set(Sensor.all.map(\.key)).count, Sensor.all.count)
-        expect(Sensor.all.allSatisfy { $0.key.utf8.count == 4 })
+        expectEqual(Set(Sensor.intel.map(\.id)).count, Sensor.intel.count)
+        expectEqual(Set(Sensor.intel.map(\.key)).count, Sensor.intel.count)
+        expect(Sensor.intel.allSatisfy { $0.key?.utf8.count == 4 })
     }
 
     test("settings file: saved and loaded again unchanged, readable by all and writable by the owner")
@@ -91,12 +112,12 @@ func settingsTests()
         let folder = temporaryFolder()
         defer { try? FileManager.default.removeItem(atPath: folder) }
         let file = SettingsFile(path: "\(folder)/a folder/settings.json")
-        expectEqual(file.load(), .missing)
+        expectEqual(file.load(for: .measured), .missing)
         let settings = customSettings(fixedPlan(4321))
         try file.save(settings)
-        expectEqual(file.load(), .found(settings))
+        expectEqual(file.load(for: .measured), .found(settings))
         try file.save(TundraSettings(mode: .fullBlast))
-        expectEqual(file.load(), .found(TundraSettings(mode: .fullBlast)))
+        expectEqual(file.load(for: .measured), .found(TundraSettings(mode: .fullBlast)))
         let mode = try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int
         expectEqual(mode, 0o644)
     }
@@ -118,11 +139,11 @@ func settingsTests()
         for text in damaged
         {
             try Data(text.utf8).write(to: URL(fileURLWithPath: file.path))
-            expectEqual(file.load(), .damaged, String(text.prefix(60)))
+            expectEqual(file.load(for: .measured), .damaged, String(text.prefix(60)))
         }
         try Data([0xFF, 0xFE, 0x00, 0x80]).write(to: URL(fileURLWithPath: file.path))
-        expectEqual(file.load(), .damaged)
-        expectEqual(SettingsFile(path: folder).load(), .damaged, "a folder is not a file")
+        expectEqual(file.load(for: .measured), .damaged)
+        expectEqual(SettingsFile(path: folder).load(for: .measured), .damaged, "a folder is not a file")
     }
 }
 
@@ -182,12 +203,12 @@ func messageTests()
 
     test("messages: the fullest possible status still fits on one line")
     {
-        let fans = SimulatedFans()
-        for sensor in Sensor.all
+        let fans = PretendSMC()
+        for sensor in Sensor.intel
         {
             fans.fixedTemperatures[sensor.id] = 123.4
         }
-        let controller = FanController(hardware: fans, otherFanApp: { OtherFanApps.macsFanControl })
+        let controller = FanController(hardware: try fans.asMac(), otherFanApp: { OtherFanApps.macsFanControl })
         controller.fileProblem = String(repeating: "x", count: 200)
         controller.round(now: 0)
         let line = try Message.line(Reply(ok: true, status: controller.status()))

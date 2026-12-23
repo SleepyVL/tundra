@@ -11,14 +11,16 @@ struct SimulatedState: Codable, Equatable
 
     var fans: [Fan]
     var writeCount: Int
+    var isHoldingOffMacOS: Bool
 }
 
 enum StateFile
 {
-    static func write(_ fans: SimulatedFans, to path: String)
+    static func write(_ smc: PretendSMC, to path: String)
     {
-        let state = SimulatedState(fans: fans.fans.map { .init(isManual: $0.isManual, target: $0.target, speed: $0.speed.rounded()) },
-                                   writeCount: fans.writes.count)
+        let state = SimulatedState(fans: smc.fans.map { .init(isManual: $0.isManual, target: $0.target, speed: $0.speed.rounded()) },
+                                   writeCount: smc.writes.count,
+                                   isHoldingOffMacOS: smc.hold != 0)
         try? JSONEncoder().encode(state).write(to: URL(fileURLWithPath: path), options: .atomic)
     }
 

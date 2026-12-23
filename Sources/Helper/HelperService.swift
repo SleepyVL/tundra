@@ -1,5 +1,5 @@
 import Foundation
-import os
+import os.log
 
 enum Log
 {
@@ -24,7 +24,8 @@ final class HelperService: @unchecked Sendable
     private var lastWarnings: [Warning] = []
     var beforeLeaving: () -> Void = {}
 
-    private let latest = OSAllocatedUnfairLock<(status: HelperStatus, time: TimeInterval)?>(initialState: nil)
+    private let lock = NSLock()
+    private var latest: (status: HelperStatus, time: TimeInterval)?
 
     init(controller: FanController, file: SettingsFile, afterRound: @escaping () -> Void = {})
     {
@@ -33,7 +34,7 @@ final class HelperService: @unchecked Sendable
         self.afterRound = afterRound
     }
 
-    private static var now: TimeInterval
+    static var now: TimeInterval
     {
         Double(clock_gettime_nsec_np(CLOCK_UPTIME_RAW)) / 1_000_000_000
     }
@@ -57,13 +58,15 @@ final class HelperService: @unchecked Sendable
     {
         control.sync
         {
-            switch file.load()
+            let mac = controller.abilities
+            controller.advance(to: Self.now)
+            switch file.load(for: mac)
             {
             case .missing:
-                controller.start(with: TundraSettings())
+                controller.start(with: .standard(for: mac))
             case .damaged:
-                controller.start(with: TundraSettings())
-                controller.fileProblem = "The saved settings were damaged, so Tundra started in Automatic."
+                controller.start(with: .standard(for: mac))
+                controller.fileProblem = "The saved settings were damaged or made for another Mac, so Tundra started in Automatic."
             case .found(let settings):
                 controller.start(with: settings)
             }
@@ -96,7 +99,9 @@ final class HelperService: @unchecked Sendable
     private func publish()
     {
         let status = controller.status()
-        latest.withLock { $0 = (status, Self.now) }
+        lock.lock()
+        latest = (status, Self.now)
+        lock.unlock()
         for warning in status.warnings where !lastWarnings.contains(warning)
         {
             Log.note(warning.text)
@@ -104,9 +109,50 @@ final class HelperService: @unchecked Sendable
         lastWarnings = status.warnings
     }
 
+    static func patiently(for seconds: Double, _ giveBack: (_ isLastTry: Bool) -> Bool) -> Bool
+    {
+        let deadline = now + seconds
+        while !giveBack(false)
+        {
+            guard now < deadline else
+            {
+                return giveBack(true)
+            }
+            usleep(200_000)
+        }
+        return true
+    }
+
+    static func giveBack(_ switches: FanSwitches) -> Bool
+    {
+        guard switches.mayGiveBack else
+        {
+            return false
+        }
+        var returning = GiveBack()
+        return patiently(for: GiveBack.time(for: switches))
+        { isLastTry in
+            switches.advance(to: now)
+            return returning.attempt(on: switches, isLastTry: isLastTry) == .done
+        }
+    }
+
+    private func giveBackPatiently() -> Bool
+    {
+        Self.patiently(for: controller.givingBackTime)
+        { isLastTry in
+            controller.advance(to: Self.now)
+            return controller.giveBack(isLastTry: isLastTry)
+        }
+    }
+
     func prepareForSleep()
     {
         controller.prepareForSleep()
+        if !giveBackPatiently()
+        {
+            Log.note("the fans could NOT be given back before sleep")
+        }
         publish()
         afterRound()
     }
@@ -121,10 +167,17 @@ final class HelperService: @unchecked Sendable
     {
         dispatchPrecondition(condition: .onQueue(control))
         timer?.cancel()
-        let isBack = controller.stop()
+        let isBack = controller.stop() || giveBackPatiently()
         beforeLeaving()
         afterRound()
-        Log.note(isBack ? "\(reason), the fans are with macOS" : "\(reason), but the fans could NOT be given back")
+        if !controller.mayGiveBack
+        {
+            Log.note("\(reason), the fans were never touched")
+        }
+        else
+        {
+            Log.note(isBack ? "\(reason), the fans are with macOS" : "\(reason), but the fans could NOT be given back")
+        }
         exit(isBack ? code : 1)
     }
 
@@ -188,7 +241,10 @@ final class HelperService: @unchecked Sendable
 
     private func currentStatus() -> HelperStatus?
     {
-        guard let (status, time) = latest.withLock({ $0 }) else
+        lock.lock()
+        let newest = latest
+        lock.unlock()
+        guard let (status, time) = newest else
         {
             return nil
         }

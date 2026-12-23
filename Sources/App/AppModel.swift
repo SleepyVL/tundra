@@ -1,25 +1,26 @@
 import Foundation
-import Observation
 
 @MainActor
-@Observable
-final class AppModel
+final class AppModel: ObservableObject
 {
     static let stuckAfter: Double = 5
 
     let client: HelperClient
-    private(set) var status: HelperStatus?
-    private(set) var problem: HelperProblem?
-    private(set) var refusal: String?
-    private var edited: TundraSettings?
+    @Published private(set) var status: HelperStatus?
+    @Published private(set) var problem: HelperProblem?
+    @Published private(set) var refusal: String?
+    @Published private(set) var isReadingItself = false
+    @Published private var edited: TundraSettings?
+    private let reader: LocalReader?
     private var sending: Task<Void, Never>?
     private var polling: Task<Void, Never>?
 
-    @ObservationIgnored var isBeingWatched: () -> Bool = { false }
+    var isBeingWatched: () -> Bool = { false }
 
-    init(client: HelperClient)
+    init(client: HelperClient, reader: LocalReader?)
     {
         self.client = client
+        self.reader = reader
     }
 
     var settings: TundraSettings
@@ -48,7 +49,7 @@ final class AppModel
         {
             return []
         }
-        var list = status.warnings
+        var list = status.warnings.filter { !status.fans.isEmpty || $0.kind != .readOnly }
         if status.secondsSinceRound > Self.stuckAfter
         {
             list.insert(Warning(kind: .writeFailed, text: "The helper is running but has not checked the fans for \(Int(status.secondsSinceRound)) seconds."), at: 0)
@@ -64,14 +65,26 @@ final class AppModel
             {
                 await self?.refresh()
                 let pause = self?.isBeingWatched() == true ? 1.0 : 2.0
-                try? await Task.sleep(for: .seconds(pause))
+                await Self.pause(pause)
             }
         }
     }
 
     func refresh() async
     {
+        if let status = await reader?.read()
+        {
+            set(\.isReadingItself, to: true)
+            take(.success(status))
+            return
+        }
+        set(\.isReadingItself, to: false)
         take(await client.send(Request(request: .status)))
+    }
+
+    static func pause(_ seconds: Double) async
+    {
+        try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
     }
 
     private func take(_ answer: Result<HelperStatus, HelperProblem>)
@@ -79,11 +92,19 @@ final class AppModel
         switch answer
         {
         case .success(let new):
-            status = new
-            problem = nil
+            set(\.status, to: new)
+            set(\.problem, to: nil)
         case .failure(let failure):
-            status = nil
-            problem = failure
+            set(\.status, to: nil)
+            set(\.problem, to: failure)
+        }
+    }
+
+    private func set<Value: Equatable>(_ path: ReferenceWritableKeyPath<AppModel, Value>, to new: Value)
+    {
+        if self[keyPath: path] != new
+        {
+            self[keyPath: path] = new
         }
     }
 
@@ -101,11 +122,11 @@ final class AppModel
         var new = settings
         edit(&new)
         edited = new
-        refusal = nil
+        set(\.refusal, to: nil)
         sending?.cancel()
         sending = Task
         {
-            try? await Task.sleep(for: .seconds(delay))
+            await Self.pause(delay)
             guard !Task.isCancelled else
             {
                 return

@@ -20,7 +20,7 @@ struct SettingsFile
 
     let path: String
 
-    func load() -> Loaded
+    func load(for mac: MacAbilities) -> Loaded
     {
         guard FileManager.default.fileExists(atPath: path) else
         {
@@ -31,7 +31,7 @@ struct SettingsFile
               let size = attributes?[.size] as? Int, size <= Self.largestFile,
               let data = FileManager.default.contents(atPath: path),
               let contents = try? JSONDecoder().decode(Contents.self, from: data), contents.version == 1,
-              let settings = try? contents.settings.checked() else
+              let settings = try? contents.settings.fitted(to: mac) else
         {
             return .damaged
         }

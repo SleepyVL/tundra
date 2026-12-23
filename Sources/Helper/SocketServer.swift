@@ -4,6 +4,7 @@ import Foundation
 final class SocketServer: @unchecked Sendable
 {
     static let mostClients = 24
+    static let longestQueue: Int32 = 128
     static let mostWaiting = 256 * 1024
     static let silentFor: TimeInterval = 60
 
@@ -41,7 +42,7 @@ final class SocketServer: @unchecked Sendable
         {
             throw UnixSocket.Problem(step: "Could not make \(path)", code: code)
         }
-        guard chown(path, owner, gid_t.max) == 0, chmod(path, 0o600) == 0, listen(listener, 16) == 0 else
+        guard chown(path, owner, gid_t.max) == 0, chmod(path, 0o600) == 0, listen(listener, Self.longestQueue) == 0 else
         {
             throw UnixSocket.Problem(step: "Could not set up \(path)", code: errno)
         }

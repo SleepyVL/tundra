@@ -3,15 +3,18 @@ import Foundation
 @MainActor
 final class Bench
 {
-    let fans = SimulatedFans()
+    let fans: PretendSMC
     let controller: FanController
     var now: TimeInterval = 1000
     var otherApp: String?
 
-    init(_ settings: TundraSettings = TundraSettings(), core: Double = 60)
+    init(_ settings: TundraSettings = TundraSettings(), core: Double = 60, mac: PretendMac = .intel,
+         prepare: (PretendSMC) -> Void = { _ in })
     {
         var name: () -> String? = { nil }
-        controller = FanController(hardware: fans, otherFanApp: { name() })
+        fans = PretendSMC(mac)
+        prepare(fans)
+        controller = FanController(hardware: try! fans.asMac(), otherFanApp: { name() })
         fans.fixedTemperatures[Sensor.hottestCore.id] = core
         name = { [unowned self] in MainActor.assumeIsolated { otherApp } }
         controller.start(with: settings)
@@ -91,18 +94,16 @@ func ruleTests()
         expectEqual(bench.manual, [true, false])
     }
 
-    test("rule 1: another model, or not root, never gets a write")
+    func neverSets(_ fans: PretendSMC, isRoot: Bool = true, lostFans: Set<Int> = [], because words: String) throws
     {
-        let reason = MacFans.reasonNotToWrite(model: "Mac17,9", isRoot: true)
-        expect(reason?.contains("Mac17,9") == true)
-        expect(MacFans.reasonNotToWrite(model: "MacBookPro16,2", isRoot: true) != nil)
-        expect(MacFans.reasonNotToWrite(model: "MacBookPro16,1", isRoot: false) != nil)
-        expectEqual(MacFans.reasonNotToWrite(model: "MacBookPro16,1", isRoot: true), nil)
-
-        let fans = SimulatedFans()
-        fans.readOnlyReason = reason
-        let controller = FanController(hardware: fans)
-        controller.start(with: TundraSettings(mode: .beyondLimit))
+        let mac = try fans.asMac(isRoot: isRoot)
+        expect(mac.readOnlyReason?.contains(words) == true, mac.readOnlyReason ?? "it may write")
+        for index in fans.fans.indices
+        {
+            fans.fans[index].isManual = true
+        }
+        let controller = FanController(hardware: mac)
+        controller.start(with: TundraSettings(mode: .fullBlast))
         for second in 0..<10
         {
             controller.round(now: Double(second))
@@ -111,10 +112,61 @@ func ruleTests()
         controller.prepareForSleep()
         controller.wake()
         controller.stop()
-        expectEqual(fans.writes, [])
+        for index in fans.fans.indices
+        {
+            expect((try? mac.take(index)) == nil && (try? mac.setTarget(5000, fan: index)) == nil)
+        }
+        if isRoot
+        {
+            expect(!fans.writes.contains { if case .target = $0 { return true } else { return false } })
+            expect(!fans.writes.contains { if case .manual(true, _) = $0 { return true } else { return false } })
+            for index in fans.fans.indices where !lostFans.contains(index)
+            {
+                expect(!fans.fans[index].isManual, "fan \(index) was not given back")
+            }
+            expectEqual(fans.hold, 0)
+        }
+        else
+        {
+            for index in fans.fans.indices
+            {
+                expect((try? mac.letGo(index)) == nil)
+            }
+            expect((try? mac.stopHoldingOffMacOS()) == nil && (try? mac.holdOffMacOS()) == nil)
+            expectEqual(fans.writes, [])
+        }
         let status = controller.status()
         expect(!status.canWrite && status.warnings.map(\.kind) == [.readOnly])
         expect(!status.sensors.isEmpty, "it can still look")
+    }
+
+    test("rule 1: a desktop, a fanless Mac or strange fans are never set, only given back, and without root nothing is written")
+    {
+        for mac in PretendMac.allCases where mac != .desktop && mac != .noFan
+        {
+            expectEqual(try PretendSMC(mac).asMac().readOnlyReason, nil, mac.rawValue)
+            try neverSets(PretendSMC(mac), isRoot: false, because: "root")
+        }
+        try neverSets(PretendSMC(.desktop), because: "battery")
+        try neverSets(PretendSMC(.noFan), because: "no fan")
+
+        let noFanAtAll = PretendSMC(.noFan)
+        noFanAtAll.types["FNum"] = SMCNumber.byte
+        try neverSets(noFanAtAll, because: "no fan")
+
+        for limits in [FanLimits(minimum: 0, maximum: 5000), FanLimits(minimum: 5000, maximum: 4000),
+                       FanLimits(minimum: 1000, maximum: 12001), FanLimits(minimum: .nan, maximum: 5000)]
+        {
+            let fans = PretendSMC(.m1)
+            fans.fans[1].limits = limits
+            try neverSets(fans, because: "limits")
+        }
+        for (key, type) in [("F1Md", nil), ("F1Md", SMCNumber.word), ("F1Tg", nil), ("F1Tg", SMCNumber.temperature)] as [(String, SMCInfo?)]
+        {
+            let fans = PretendSMC(.intel)
+            fans.types[key] = type
+            try neverSets(fans, lostFans: key == "F1Md" ? [1] : [], because: "switched")
+        }
     }
 
     test("rule 2: whatever is asked, a fan stays between its minimum and 7,500")
@@ -143,10 +195,10 @@ func ruleTests()
 
     test("rule 3: starting gives the fans back before anything else")
     {
-        let fans = SimulatedFans()
+        let fans = PretendSMC()
         fans.fans[0].isManual = true
         fans.fans[1].isManual = true
-        let controller = FanController(hardware: fans)
+        let controller = FanController(hardware: try fans.asMac())
         controller.start(with: TundraSettings(mode: .fullBlast))
         expectEqual(fans.writes, [.manual(false, fan: 0), .manual(false, fan: 1)])
         controller.round(now: 0)
@@ -380,9 +432,10 @@ func heatTests()
         bench.round()
         expectEqual(bench.targets, [5616, 5200])
         expectEqual(bench.warnings, [.heatProtection])
+        expect(bench.controller.status().warnings[0].text.contains("both fans are running at Apple's limit or faster"))
     }
 
-    test("rule 6: 94.9 never counts, and one cooler second starts the 5 again")
+    test("rule 6: 94.9 never counts, a dip does not hide the heat, 5 seconds under the mark start it again")
     {
         let bench = Bench(quiet, core: 94.9)
         bench.round(60)
@@ -392,9 +445,18 @@ func heatTests()
             bench.core = 99
             bench.round(5)
             bench.core = 94
-            bench.round()
+            bench.round(6)
         }
         expectEqual(bench.targets, [2000, 2000])
+
+        bench.core = 99
+        bench.round(3)
+        bench.core = 94
+        bench.round(5)
+        expectEqual(bench.targets, [2000, 2000], "under the mark it never starts")
+        bench.core = 99
+        bench.round()
+        expectEqual(bench.targets, [5616, 5200])
     }
 
     test("rule 6: it ends only after 30 seconds in a row under 85")
@@ -461,13 +523,13 @@ func heatTests()
     {
         let bench = Bench(quiet, core: 97)
         bench.round(6)
-        bench.fans.brokenSensors = Set([Sensor.hottestCore.id] + Sensor.cores.map(\.id))
+        bench.fans.brokenSensors = Set([Sensor.hottestCore.id] + Sensor.intelCores.map(\.id))
         bench.round(60)
         expectEqual(bench.targets, [5616, 5200])
 
         let spare = Bench(quiet, core: 60)
         spare.fans.brokenSensors = [Sensor.hottestCore.id]
-        spare.fans.fixedTemperatures[Sensor.cores[4].id] = 98
+        spare.fans.fixedTemperatures[Sensor.intelCores[5].id] = 98
         spare.round(6)
         expectEqual(spare.targets, [5616, 5200])
     }
@@ -476,7 +538,7 @@ func heatTests()
     {
         let bench = Bench(customSettings(fixedPlan(2000), fixedPlan(6000)))
         bench.round(2)
-        bench.fans.brokenSensors = Set([Sensor.hottestCore.id] + Sensor.cores.map(\.id))
+        bench.fans.brokenSensors = Set([Sensor.hottestCore.id] + Sensor.intelCores.map(\.id))
         bench.round(2)
         expectEqual(bench.manual, [true, true])
         bench.round()
@@ -535,6 +597,18 @@ func optionTests()
         expect(problem("--faster"))
         let options = try HelperOptions(["--simulate", "--socket", "/tmp/a b", "--settings", "/tmp/c", "--state", "/tmp/d"])
         expect(options.simulate && options.socketPath == "/tmp/a b" && options.settingsPath == "/tmp/c")
+    }
+
+    test("options: pretend Macs and the check")
+    {
+        for mac in PretendMac.allCases
+        {
+            expectEqual(try HelperOptions(["--check", "--simulate", "--simulate-mac", mac.rawValue]).simulatedMac, mac)
+        }
+        expect(problem("--check", "--simulate", "--simulate-mac", "m99"))
+        expect(problem("--check", "--simulate-mac", "m4"))
+        expect(problem("--check", "--give-back"))
+        expect(problem("--simulate", "--give-back"))
     }
 
     test("options: the allowed user must be a real non-root number")

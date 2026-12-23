@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 @MainActor
@@ -8,6 +9,7 @@ final class MenuBarController: NSObject
     private let popover = NSPopover()
     private let model: AppModel
     private let preferences: Preferences
+    private var changes: AnyCancellable?
 
     init(model: AppModel, preferences: Preferences, openWindow: @escaping (MainPage) -> Void)
     {
@@ -21,8 +23,11 @@ final class MenuBarController: NSObject
             popover.close()
             openWindow(page)
         }
-        let content = NSHostingController(rootView: panel.environment(model).environment(preferences))
-        content.sizingOptions = .preferredContentSize
+        let content = NSHostingController(rootView: panel.environmentObject(model).environmentObject(preferences))
+        if #available(macOS 13.0, *)
+        {
+            content.sizingOptions = .preferredContentSize
+        }
         popover.contentViewController = content
         popover.behavior = .transient
 
@@ -60,7 +65,8 @@ final class MenuBarController: NSObject
         {
             return
         }
-        NSApp.activate()
+        NSApp.comeForward()
+        fitPanel()
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
         Task { await model.refresh() }
@@ -68,13 +74,26 @@ final class MenuBarController: NSObject
 
     private func follow()
     {
-        withObservationTracking
-        {
-            draw()
-        }
-        onChange:
+        draw()
+        changes = model.objectWillChange.merge(with: preferences.objectWillChange).receive(on: DispatchQueue.main).sink
         { [weak self] in
-            Task { @MainActor in self?.follow() }
+            MainActor.assumeIsolated
+            {
+                self?.draw()
+                self?.fitPanel()
+            }
+        }
+    }
+
+    private func fitPanel()
+    {
+        if #available(macOS 13.0, *)
+        {
+            return
+        }
+        if let size = popover.contentViewController?.view.fittingSize, size != popover.contentSize
+        {
+            popover.contentSize = size
         }
     }
 
@@ -97,9 +116,13 @@ final class MenuBarController: NSObject
     {
         guard let status = model.status else
         {
-            return model.problem == nil ? "fan" : "fan.slash"
+            return Symbol.name(model.problem == nil ? "fan" : "fan.slash")
         }
-        return status.settings.mode == .automatic ? "fan" : "fan.fill"
+        if status.fans.isEmpty
+        {
+            return Symbol.name("thermometer.medium")
+        }
+        return Symbol.name(status.settings.mode == .automatic ? "fan" : "fan.fill")
     }
 
     private var spokenSummary: String
@@ -109,7 +132,11 @@ final class MenuBarController: NSObject
             return model.problem?.title ?? "Looking for the helper"
         }
         let core = preferences.unit.spoken(status.temperature(.hottestCore))
+        if status.fans.isEmpty
+        {
+            return "Hottest core \(core)"
+        }
         let speed = Format.speed(status.fans.compactMap(\.speed).max())
-        return "\(status.settings.mode.name). Hottest core \(core), fans \(speed)"
+        return "\(status.settings.mode.name). Hottest core \(core), \(status.fans.count == 1 ? "fan" : "fans") \(speed)"
     }
 }

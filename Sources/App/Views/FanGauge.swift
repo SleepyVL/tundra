@@ -4,6 +4,7 @@ struct FanGauge: View
 {
     let name: String
     let fan: FanStatus
+    let beyondCeiling: Double?
 
     var body: some View
     {
@@ -18,7 +19,7 @@ struct FanGauge: View
             }
             if let limits = fan.limits
             {
-                SpeedBar(speed: fan.speed ?? 0, limits: limits)
+                SpeedBar(speed: fan.speed ?? 0, limits: limits, beyondCeiling: beyondCeiling)
                     .frame(height: 8)
                 HStack
                 {
@@ -50,19 +51,27 @@ struct SpeedBar: View
 {
     let speed: Double
     let limits: FanLimits
+    let beyondCeiling: Double?
     private let gap: CGFloat = 3
 
     var body: some View
     {
         GeometryReader
         { space in
-            let width = space.size.width - gap
-            let normal = width * Format.share(limits.maximum, from: limits.minimum, to: Limits.ceiling)
-            let past = width - normal
-            HStack(spacing: gap)
+            let filled = Format.share(speed, from: limits.minimum, to: limits.maximum)
+            if let beyondCeiling, beyondCeiling > limits.maximum
             {
-                part(width: normal, filled: Format.share(speed, from: limits.minimum, to: limits.maximum), colour: .accentColor)
-                part(width: past, filled: Format.share(speed, from: limits.maximum, to: Limits.ceiling), colour: .orange)
+                let width = space.size.width - gap
+                let normal = width * Format.share(limits.maximum, from: limits.minimum, to: beyondCeiling)
+                HStack(spacing: gap)
+                {
+                    part(width: normal, filled: filled, colour: .accentColor)
+                    part(width: width - normal, filled: Format.share(speed, from: limits.maximum, to: beyondCeiling), colour: .orange)
+                }
+            }
+            else
+            {
+                part(width: space.size.width, filled: filled, colour: .accentColor)
             }
         }
         .animation(.smooth(duration: 0.6), value: speed)

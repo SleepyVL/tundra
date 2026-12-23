@@ -1,9 +1,7 @@
 import Foundation
-import Observation
 
 @MainActor
-@Observable
-final class Preferences
+final class Preferences: ObservableObject
 {
     private enum Key
     {
@@ -14,7 +12,7 @@ final class Preferences
 
     private let store = UserDefaults.standard
 
-    var menuBar: MenuBarContent
+    @Published var menuBar: MenuBarContent
     {
         didSet
         {
@@ -22,7 +20,7 @@ final class Preferences
         }
     }
 
-    var unit: TemperatureUnit
+    @Published var unit: TemperatureUnit
     {
         didSet
         {

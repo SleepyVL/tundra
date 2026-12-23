@@ -2,8 +2,7 @@ import SwiftUI
 
 struct PanelView: View
 {
-    @Environment(AppModel.self) private var model
-    @Environment(Preferences.self) private var preferences
+    @EnvironmentObject private var model: AppModel
     let openWindow: (MainPage) -> Void
 
     var body: some View
@@ -17,22 +16,28 @@ struct PanelView: View
             else if let status = model.status
             {
                 WarningList()
-                VStack(spacing: 12)
+                if status.fans.isEmpty
                 {
-                    ForEach(status.fans.indices, id: \.self)
-                    { index in
-                        FanGauge(name: Format.fanName(index), fan: status.fans[index])
+                    NoFanView()
+                }
+                else
+                {
+                    VStack(spacing: 12)
+                    {
+                        ForEach(status.fans.indices, id: \.self)
+                        { index in
+                            FanGauge(name: FanNames.title(index, of: status.fans.count), fan: status.fans[index],
+                                     beyondCeiling: status.beyondCeiling)
+                        }
                     }
                 }
-                HStack(spacing: 8)
+                TemperatureSummary(status: status)
+                if !status.modes.isEmpty
                 {
-                    temperature("Hottest core", .hottestCore, status)
-                    temperature("Graphics card", .graphicsCard, status)
-                    temperature("Battery", .battery, status)
+                    Divider()
+                    ModeList(isCompact: true)
+                        .padding(.horizontal, -8)
                 }
-                Divider()
-                ModeList(isCompact: true)
-                    .padding(.horizontal, -8)
             }
             else
             {
@@ -47,23 +52,6 @@ struct PanelView: View
         .frame(width: 320)
     }
 
-    private func temperature(_ name: String, _ sensor: Sensor, _ status: HelperStatus) -> some View
-    {
-        let celsius = status.temperature(sensor)
-        return VStack(alignment: .leading, spacing: 1)
-        {
-            Text(name)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Text(preferences.unit.text(celsius))
-                .font(.title2.weight(.medium).monospacedDigit())
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(name)
-        .accessibilityValue(preferences.unit.spoken(celsius))
-    }
-
     private var footer: some View
     {
         HStack
@@ -71,7 +59,7 @@ struct PanelView: View
             Button("Open Tundra") { openWindow(.fans) }
             if model.status?.isSimulated == true
             {
-                Text("Pretend fans")
+                Text(model.status?.fans.isEmpty == true ? "Pretend Mac" : "Pretend fans")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -81,7 +69,7 @@ struct PanelView: View
                 .help("Settings")
             Button("Quit Tundra", systemImage: "power") { NSApp.terminate(nil) }
                 .labelStyle(.iconOnly)
-                .help("Quit Tundra. The helper keeps your fan mode going.")
+                .help(model.isReadingItself ? "Quit Tundra" : "Quit Tundra. The helper keeps your fan mode going.")
         }
     }
 }

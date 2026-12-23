@@ -1,8 +1,9 @@
 import AppKit
+import Combine
 import SwiftUI
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation
 {
     private let launch: LaunchOptions
     private let model: AppModel
@@ -10,11 +11,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
     private let navigation = Navigation()
     private var menuBar: MenuBarController?
     private var window: NSWindow?
+    private var titles: AnyCancellable?
 
     init(launch: LaunchOptions)
     {
         self.launch = launch
-        model = AppModel(client: HelperClient(path: launch.socketPath))
+        model = AppModel(client: HelperClient(path: launch.socketPath), reader: launch.reader)
         super.init()
     }
 
@@ -57,6 +59,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
         openWindow(at: .settings)
     }
 
+    @objc func showOrHideSidebar()
+    {
+        columns?.toggleSidebar(nil)
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool
+    {
+        guard item.action == #selector(showOrHideSidebar) else
+        {
+            return true
+        }
+        item.title = columns?.splitViewItems.first?.isCollapsed == true ? "Show Sidebar" : "Hide Sidebar"
+        return columns != nil && window?.isVisible == true
+    }
+
+    private var columns: NSSplitViewController?
+    {
+        window?.contentView.flatMap(splitView)?.delegate as? NSSplitViewController
+    }
+
+    private func splitView(in view: NSView) -> NSSplitView?
+    {
+        view as? NSSplitView ?? view.subviews.lazy.compactMap(splitView).first
+    }
+
     private func openWindow(at page: MainPage?)
     {
         if let page
@@ -66,11 +93,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
         if window == nil
         {
             let content = NSHostingController(rootView: MainView()
-                .environment(model).environment(preferences).environment(navigation))
-            content.sceneBridgingOptions = [.all]
+                .environmentObject(model).environmentObject(preferences).environmentObject(navigation))
             let window = NSWindow(contentViewController: content)
             window.title = (navigation.page ?? .fans).name
-            window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+            window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+            if #available(macOS 14.0, *)
+            {
+                content.sceneBridgingOptions = [.all]
+                window.styleMask.insert(.fullSizeContentView)
+            }
+            else
+            {
+                titles = navigation.$page.sink { [weak window] in window?.title = ($0 ?? .fans).name }
+            }
             window.isReleasedWhenClosed = false
             window.setContentSize(NSSize(width: 760, height: 720))
             window.contentMinSize = NSSize(width: 640, height: 420)
@@ -81,12 +116,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
         }
         NSApp.setActivationPolicy(.regular)
         window?.makeKeyAndOrderFront(nil)
-        NSApp.activate()
+        NSApp.comeForward()
     }
 
     func windowWillClose(_ notification: Notification)
     {
         NSApp.setActivationPolicy(.accessory)
+    }
+}
+
+extension NSApplication
+{
+    func comeForward()
+    {
+        if #available(macOS 14.0, *)
+        {
+            activate()
+        }
+        else
+        {
+            activate(ignoringOtherApps: true)
+        }
     }
 }
 
@@ -116,9 +166,9 @@ enum MainPage: String, CaseIterable, Identifiable
         switch self
         {
         case .fans:
-            return "fan"
+            return Symbol.name("fan")
         case .sensors:
-            return "thermometer.medium"
+            return Symbol.name("thermometer.medium")
         case .settings:
             return "gearshape"
         }
@@ -126,8 +176,7 @@ enum MainPage: String, CaseIterable, Identifiable
 }
 
 @MainActor
-@Observable
-final class Navigation
+final class Navigation: ObservableObject
 {
-    var page: MainPage? = .fans
+    @Published var page: MainPage? = .fans
 }

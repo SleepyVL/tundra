@@ -5,7 +5,6 @@ export PATH="/usr/bin:/bin:/usr/sbin:/sbin"
 umask 022
 
 LABEL="uk.stewart.tundra.helper"
-MODEL="MacBookPro16,1"
 HELPER="/Library/PrivilegedHelperTools/$LABEL"
 PLIST="/Library/LaunchDaemons/$LABEL.plist"
 SUPPORT="/Library/Application Support/Tundra"
@@ -17,7 +16,6 @@ stop()
     exit 1
 }
 
-[ "$(sysctl -n hw.model)" = "$MODEL" ] || stop "Tundra only works on a $MODEL. This Mac is a $(sysctl -n hw.model), nothing was changed."
 [ "$(id -u)" -eq 0 ] || stop "This needs an administrator. Run it again with sudo in front."
 ALLOWED="${SUDO_UID:-}"
 [[ "$ALLOWED" =~ ^[1-9][0-9]{0,8}$ ]] && [ "$ALLOWED" -ge 500 ] && id -un "$ALLOWED" >/dev/null 2>&1 \
@@ -44,7 +42,17 @@ cp "$SOURCE" "$NEW_HELPER"
 chown root:wheel "$NEW_HELPER"
 chmod 755 "$NEW_HELPER"
 codesign --verify --strict "$NEW_HELPER" 2>/dev/null || stop "The helper is damaged. Build Tundra again. Nothing was changed."
-VERSION="$("$NEW_HELPER" --version)" || stop "The helper does not run on this Mac. Nothing was changed."
+VERSION="$("$NEW_HELPER" --version)" || stop "The helper does not run on this Mac. Tundra needs macOS 12 or newer. Nothing was changed."
+
+RESULT=0
+REASON="$("$NEW_HELPER" --check 2>/dev/null)" || RESULT=$?
+if [ "$RESULT" -eq 1 ] && [[ "$REASON" == *"has no fan"* ]]; then
+    stop "This Mac has no fan, so it needs no helper. Tundra shows its temperatures without one. Nothing was changed."
+elif [ "$RESULT" -eq 1 ] && [ -n "$REASON" ]; then
+    stop "$REASON The helper was not installed. Nothing was changed."
+elif [ "$RESULT" -ne 0 ]; then
+    stop "The helper could not look at the fans. Build Tundra again with ./build.sh. Nothing was changed."
+fi
 
 cat > "$NEW_PLIST" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -93,7 +101,7 @@ for _ in 1 2 3 4 5; do
     fi
     sleep 1
 done
-[ "$STARTED" -eq 1 ] || stop "The helper is in place but launchd would not start it. Check that Tundra is allowed in System Settings, General, Login Items & Extensions, then run this again."
+[ "$STARTED" -eq 1 ] || stop "The helper is in place but launchd would not start it. On macOS 13 or newer, check that Tundra is allowed in System Settings, General, Login Items. Then run this again."
 
 for _ in $(seq 1 20); do
     if [ -S "$SOCKET" ]; then

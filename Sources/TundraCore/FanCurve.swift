@@ -10,9 +10,9 @@ struct FanCurve: Codable, Equatable, Sendable
     var startTemperature: Double = 55
     var fullTemperature: Double = 90
 
-    func checked() throws -> FanCurve
+    func checked(for mac: MacAbilities) throws -> FanCurve
     {
-        guard Sensor.find(sensor) != nil else
+        guard mac.sensor(sensor) != nil else
         {
             throw SettingsProblem.unknownSensor(sensor)
         }

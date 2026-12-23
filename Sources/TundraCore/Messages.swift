@@ -36,16 +36,24 @@ struct FanStatus: Codable, Equatable, Sendable
     var limits: FanLimits?
 }
 
-struct SensorValue: Codable, Equatable, Sendable
+struct SensorValue: Codable, Equatable, Identifiable, Sendable
 {
     var id: String
-    var celsius: Double
+    var name: String?
+    var group: SensorGroup?
+    var celsius: Double?
+}
+
+struct Offer: Codable, Equatable, Sendable
+{
+    var beyondCeiling: Double?
 }
 
 struct Warning: Codable, Equatable, Sendable
 {
     enum Kind: String, Codable, Sendable
     {
+        case waiting
         case heatProtection
         case sensorLost
         case writeFailed
@@ -67,14 +75,50 @@ struct HelperStatus: Codable, Equatable, Sendable
     var canWrite: Bool
     var isPaused: Bool
     var secondsSinceRound: Double
+    var offer: Offer?
     var settings: TundraSettings
     var fans: [FanStatus]
     var sensors: [SensorValue]
     var warnings: [Warning]
 
+    var beyondCeiling: Double?
+    {
+        guard let offer else
+        {
+            return canWrite ? Limits.measuredCeilings.values.max() : nil
+        }
+        return offer.beyondCeiling
+    }
+
+    var modes: [FanMode]
+    {
+        guard !fans.isEmpty else
+        {
+            return []
+        }
+        return FanMode.allCases.filter { $0 != .beyondLimit || beyondCeiling != nil }
+    }
+
+    var knownSensors: [Sensor]
+    {
+        sensors.compactMap
+        { value in
+            guard let name = value.name, let group = value.group else
+            {
+                return Sensor.intel.first { $0.id == value.id }
+            }
+            return Sensor(value.id, nil, name, group)
+        }
+    }
+
+    func temperature(_ id: String) -> Double?
+    {
+        sensors.first { $0.id == id }?.celsius
+    }
+
     func temperature(_ sensor: Sensor) -> Double?
     {
-        sensors.first { $0.id == sensor.id }?.celsius
+        temperature(sensor.id)
     }
 }
 

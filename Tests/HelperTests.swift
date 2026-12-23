@@ -146,7 +146,7 @@ func helperTests(helper: String)
             let settings = TundraSettings(mode: mode)
             expectEqual(try? running.set(settings).get().settings, settings)
             expectEqual(running.state?.fans.map(\.target), targets)
-            expectEqual(SettingsFile(path: running.settingsPath).load(), .found(settings))
+            expectEqual(SettingsFile(path: running.settingsPath).load(for: .measured), .found(settings))
         }
     }
 
@@ -355,6 +355,60 @@ func helperTests(helper: String)
         _ = running.set(customSettings(fixedPlan(2000), fixedPlan(2000)))
         expect(waitUntil(8) { running.status?.warnings.map(\.kind) == [.heatProtection] })
         expect(waitUntil { running.state?.fans.map(\.target) == [5616, 5200] })
+    }
+
+    test("helper: --check says yes or no with a reason, for every kind of Mac")
+    {
+        for mac in PretendMac.allCases
+        {
+            let check = Process()
+            let output = Pipe()
+            check.executableURL = URL(fileURLWithPath: helper)
+            check.arguments = ["--check", "--simulate", "--simulate-mac", mac.rawValue]
+            check.standardOutput = output
+            try check.run()
+            check.waitUntilExit()
+            let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            let isFine = mac != .noFan && mac != .desktop
+            expectEqual(check.terminationStatus, isFine ? 0 : 1, mac.rawValue)
+            expect(text.count > 20 && text.split(separator: "\n").count == 1, text)
+        }
+    }
+
+    test("helper: an M4 is waited for, then run, then given back with its Ftst")
+    {
+        let running = RunningHelper(helper, ["--simulate-mac", "m4"])
+        let answer = try running.set(plainSettings(.fullBlast, fans: 2)).get()
+        expectEqual(answer.warnings.map(\.kind), [.waiting])
+        expectEqual(running.state?.isHoldingOffMacOS, true)
+        expect(waitUntil(8) { running.state?.fans.map(\.target) == [7826, 7826] && running.state?.fans.map(\.isManual) == [true, true] })
+        expect(waitUntil { running.status?.warnings == [] })
+        expectEqual(running.end(with: SIGTERM), 0)
+        expectEqual(running.state?.fans.map(\.isManual), [false, false])
+        expectEqual(running.state?.isHoldingOffMacOS, false)
+    }
+
+    test("helper: SIGTERM while still waiting for an M4 puts Ftst back")
+    {
+        let running = RunningHelper(helper, ["--simulate-mac", "m4-stubborn"])
+        _ = running.set(plainSettings(.fullBlast, fans: 2))
+        expectEqual(running.state?.isHoldingOffMacOS, true)
+        expectEqual(running.end(with: SIGTERM), 0)
+        expectEqual(running.state?.isHoldingOffMacOS, false)
+    }
+
+    test("helper: Macs that cannot go past Apple's limit, or have one fan or none, say so")
+    {
+        let one = RunningHelper(helper, ["--simulate-mac", "m1-one-fan"])
+        expectEqual(one.status?.fans.count, 1)
+        expectEqual(one.set(plainSettings(.beyondLimit, fans: 1)), .failure(.refused(SettingsProblem.beyondNotOffered.text)))
+        expectEqual(try one.set(plainSettings(.fullBlast, fans: 1)).get().fans.count, 1)
+        expectEqual(one.state?.fans.map(\.target), [7199])
+
+        let none = RunningHelper(helper, ["--simulate-mac", "no-fan"])
+        expectEqual(none.status?.fans, [])
+        expectEqual(none.status?.canWrite, false)
+        expect(none.status?.sensors.isEmpty == false)
     }
 
     test("app: a helper that accepts but never answers gives up after its patience, not later")
