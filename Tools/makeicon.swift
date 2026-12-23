@@ -7,23 +7,29 @@ let outputDir = CommandLine.arguments.count > 1
     ? URL(fileURLWithPath: CommandLine.arguments[1])
     : URL(fileURLWithPath: ".")
 
-func point(_ distance: CGFloat, _ angle: CGFloat) -> CGPoint
+func line(_ path: CGMutablePath, from start: CGPoint, to end: CGPoint)
 {
-    CGPoint(x: cos(angle) * distance, y: sin(angle) * distance)
+    path.move(to: start)
+    path.addLine(to: end)
 }
 
-func blade(from hub: CGFloat, to tip: CGFloat) -> CGPath
+func arm(isSmall: Bool) -> CGPath
 {
-    let sweep: CGFloat = 0.62
-    let root: CGFloat = 0.30
-    let width: CGFloat = 0.40
-    let middle = (hub + tip) * 0.55
     let path = CGMutablePath()
-    path.move(to: point(hub, 0))
-    path.addQuadCurve(to: point(tip, sweep), control: point(middle, 0.05))
-    path.addArc(center: .zero, radius: tip, startAngle: sweep, endAngle: sweep + width, clockwise: false)
-    path.addQuadCurve(to: point(hub, root), control: point(middle, 0.05 + width))
-    path.closeSubpath()
+    path.move(to: .zero)
+    path.addCurve(to: CGPoint(x: 40, y: -292), control1: CGPoint(x: 10, y: -90), control2: CGPoint(x: 60, y: -170))
+    if isSmall
+    {
+        line(path, from: CGPoint(x: 44, y: -180), to: CGPoint(x: -32, y: -250))
+        line(path, from: CGPoint(x: 44, y: -180), to: CGPoint(x: 126, y: -216))
+    }
+    else
+    {
+        line(path, from: CGPoint(x: 36, y: -134), to: CGPoint(x: -28, y: -196))
+        line(path, from: CGPoint(x: 37, y: -134), to: CGPoint(x: 116, y: -166))
+        line(path, from: CGPoint(x: 50, y: -212), to: CGPoint(x: -4, y: -262))
+        line(path, from: CGPoint(x: 50, y: -212), to: CGPoint(x: 112, y: -236))
+    }
     return path
 }
 
@@ -38,36 +44,29 @@ func draw(size: Int) -> Data?
         return nil
     }
 
-    let inset = side * 0.09
-    let tile = CGRect(x: inset, y: inset, width: side - inset * 2, height: side - inset * 2)
-    let radius = tile.width * 0.225
-    context.addPath(CGPath(roundedRect: tile, cornerWidth: radius, cornerHeight: radius, transform: nil))
-    context.clip()
-    let air = CGGradient(colorsSpace: space,
-                         colors: [CGColor(red: 0.36, green: 0.80, blue: 0.80, alpha: 1),
-                                  CGColor(red: 0.04, green: 0.36, blue: 0.48, alpha: 1)] as CFArray,
-                         locations: [0, 1])!
-    context.drawLinearGradient(air, start: CGPoint(x: side / 2, y: tile.maxY), end: CGPoint(x: side / 2, y: tile.minY), options: [])
-
-    let count = 9
-    let tip = tile.width * 0.33
-    let hub = tile.width * 0.10
+    let scale = side / 1024
     context.translateBy(x: side / 2, y: side / 2)
-    let white = CGColor(red: 1, green: 1, blue: 1, alpha: 1)
-    context.setFillColor(white)
-    for number in 0..<count
+    context.scaleBy(x: scale, y: -scale)
+    let tile = CGRect(x: -412, y: -412, width: 824, height: 824)
+    context.addPath(CGPath(roundedRect: tile, cornerWidth: 188, cornerHeight: 188, transform: nil))
+    context.clip()
+    let night = CGGradient(colorsSpace: space,
+                           colors: [CGColor(srgbRed: 0.106, green: 0.290, blue: 0.478, alpha: 1),
+                                    CGColor(srgbRed: 0.039, green: 0.122, blue: 0.239, alpha: 1)] as CFArray,
+                           locations: [0, 1])!
+    context.drawLinearGradient(night, start: CGPoint(x: 0, y: tile.minY), end: CGPoint(x: 0, y: tile.maxY), options: [])
+
+    let isSmall = size <= 32
+    context.setStrokeColor(CGColor(srgbRed: 0.918, green: 0.965, blue: 1, alpha: 1))
+    context.setLineWidth(isSmall ? 54 : 38)
+    context.setLineCap(.round)
+    context.setLineJoin(.round)
+    for _ in 0..<6
     {
-        context.saveGState()
-        context.rotate(by: CGFloat(number) * 2 * .pi / CGFloat(count))
-        context.addPath(blade(from: hub * 0.9, to: tip))
-        context.fillPath()
-        context.restoreGState()
+        context.addPath(arm(isSmall: isSmall))
+        context.strokePath()
+        context.rotate(by: .pi / 3)
     }
-    context.fillEllipse(in: CGRect(x: -hub, y: -hub, width: hub * 2, height: hub * 2))
-    let ring = tip + tile.width * 0.055
-    context.setStrokeColor(white)
-    context.setLineWidth(tile.width * 0.028)
-    context.strokeEllipse(in: CGRect(x: -ring, y: -ring, width: ring * 2, height: ring * 2))
 
     guard let image = context.makeImage() else
     {
