@@ -135,6 +135,22 @@ func helperTests(helper: String)
 {
     let statusLine = "{\"version\":1,\"request\":\"status\"}\n"
 
+    test("helper: says its own version, not the app's, and the app does not ask to update it")
+    {
+        let asked = Process()
+        let output = Pipe()
+        asked.executableURL = URL(fileURLWithPath: helper)
+        asked.arguments = ["--version"]
+        asked.standardOutput = output
+        try asked.run()
+        let printed = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        asked.waitUntilExit()
+        expectEqual(printed, "\(Tundra.helperVersion)\n")
+        let status = RunningHelper(helper).status
+        expectEqual(status?.helperVersion, Tundra.helperVersion)
+        expectEqual(status?.isFromOldHelper, false)
+    }
+
     test("helper: modes sent over the socket reach the fans and are saved")
     {
         let running = RunningHelper(helper)

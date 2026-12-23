@@ -6,6 +6,7 @@ struct LaunchOptions
     var openPanel = false
     var openPage: MainPage?
     var pretendMac: PretendMac?
+    var pretendUpdate: String?
 
     init(_ arguments: [String], _ environment: [String: String])
     {
@@ -28,6 +29,10 @@ struct LaunchOptions
             {
                 pretendMac = PretendMac(rawValue: value)
             }
+            else if option == "--pretend-update"
+            {
+                pretendUpdate = value
+            }
         }
     }
 
@@ -38,5 +43,18 @@ struct LaunchOptions
             return LocalReader { try PretendSMC(pretendMac).asMac(isRoot: false) }
         }
         return socketPath == Wire.socketPath ? LocalReader() : nil
+    }
+
+    @MainActor
+    func updater(_ preferences: Preferences) -> Updater
+    {
+        if let pretending = pretendUpdate.flatMap(Updater.pretending)
+        {
+            return pretending
+        }
+        let current = ReleaseVersion(Tundra.version)!
+        let fetcher = ReleaseFetcher(current: current)
+        return Updater(rules: UpdateRules(current: current, memory: preferences.updateMemory), isOn: preferences.looksForUpdates,
+                       save: preferences.saveUpdates, fetch: { await fetcher.fetch() })
     }
 }

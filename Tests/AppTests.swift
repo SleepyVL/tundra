@@ -38,9 +38,9 @@ func appTests()
     test("app: the install command survives any folder name")
     {
         expectEqual(Format.installCommand(bundlePath: "/Applications/Tundra.app"),
-                    "sudo '/Applications/Tundra.app/Contents/Resources/install.sh'")
+                    "sudo bash '/Applications/Tundra.app/Contents/Resources/install.sh'")
         expectEqual(Format.installCommand(bundlePath: "/Users/a/It's $HOME/Tundra.app"),
-                    "sudo '/Users/a/It'\\''s $HOME/Tundra.app/Contents/Resources/install.sh'")
+                    "sudo bash '/Users/a/It'\\''s $HOME/Tundra.app/Contents/Resources/install.sh'")
     }
 
     test("app: a missing helper and a missing socket are told apart, without waiting")

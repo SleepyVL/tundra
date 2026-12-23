@@ -45,6 +45,14 @@ enum HelperProblem: Error, Equatable
     }
 }
 
+extension HelperStatus
+{
+    var isFromOldHelper: Bool
+    {
+        helperVersion != Tundra.helperVersion
+    }
+}
+
 struct HelperClient: Sendable
 {
     var path = Wire.socketPath

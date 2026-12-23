@@ -244,6 +244,7 @@ func compatibilityTests()
         """
         let status = try JSONDecoder().decode(Reply.self, from: Data(answer.utf8)).status
         expectEqual(status?.helperVersion, "1.0")
+        expectEqual(status?.isFromOldHelper, true)
         expectEqual(status?.modes, FanMode.allCases)
         expectEqual(status?.beyondCeiling, 7500)
         expectEqual(status?.knownSensors.map(\.name), ["Hottest core", "Battery"])
@@ -262,6 +263,7 @@ func compatibilityTests()
     test("app: on a Mac without a fan the menu bar shows a temperature whatever was chosen")
     {
         let status = LocalReader { try PretendSMC(.noFan).asMac(isRoot: false) }.readNow()
+        expectEqual(status?.isFromOldHelper, false)
         let temperature = TemperatureUnit.celsius.text(status?.temperature(.hottestCore))
         for content in [MenuBarContent.both, .temperature, .speed]
         {

@@ -9,6 +9,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private let model: AppModel
     private let preferences = Preferences()
     private let navigation = Navigation()
+    private let updater: Updater
+    private let updateDialog: UpdateDialog
     private var menuBar: MenuBarController?
     private var window: NSWindow?
     private var titles: AnyCancellable?
@@ -17,13 +19,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     {
         self.launch = launch
         model = AppModel(client: HelperClient(path: launch.socketPath), reader: launch.reader)
+        updater = launch.updater(preferences)
+        updateDialog = UpdateDialog(updater: updater)
         super.init()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification)
     {
         NSApp.mainMenu = MainMenu.build(target: self)
-        let menuBar = MenuBarController(model: model, preferences: preferences)
+        let menuBar = MenuBarController(model: model, preferences: preferences, updater: updater)
         { [weak self] page in
             self?.openWindow(at: page)
         }
@@ -33,6 +37,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             menuBar.isPanelOpen || self?.window?.isVisible == true
         }
         model.startPolling()
+        updater.ask =
+        { [updateDialog] release, isByHand in
+            updateDialog.show(release, takingKeyboard: isByHand)
+        }
+        updater.start(after: launch.pretendUpdate == nil ? Updater.settlingTime : 1)
 
         if launch.openPanel
         {
@@ -57,6 +66,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc func openSettings()
     {
         openWindow(at: .settings)
+    }
+
+    @objc func checkForUpdates()
+    {
+        openWindow(at: .settings)
+        updater.lookNow()
     }
 
     @objc func showOrHideSidebar()
@@ -93,7 +108,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if window == nil
         {
             let content = NSHostingController(rootView: MainView()
-                .environmentObject(model).environmentObject(preferences).environmentObject(navigation))
+                .environmentObject(model).environmentObject(preferences).environmentObject(navigation)
+                .environmentObject(updater))
             let window = NSWindow(contentViewController: content)
             window.title = (navigation.page ?? .fans).name
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable]

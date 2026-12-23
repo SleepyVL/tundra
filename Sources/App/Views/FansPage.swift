@@ -3,11 +3,16 @@ import SwiftUI
 struct FansPage: View
 {
     @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var updater: Updater
 
     var body: some View
     {
         PageForm
         {
+            if let release = updater.rules.offered
+            {
+                PageSection { UpdateNotice(release: release, current: updater.rules.current) }
+            }
             if let problem = model.problem
             {
                 PageSection { ProblemView(problem: problem) }

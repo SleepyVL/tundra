@@ -3,12 +3,17 @@ import SwiftUI
 struct PanelView: View
 {
     @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var updater: Updater
     let openWindow: (MainPage) -> Void
 
     var body: some View
     {
         VStack(alignment: .leading, spacing: 14)
         {
+            if let release = updater.rules.offered
+            {
+                UpdateNotice(release: release, current: updater.rules.current)
+            }
             if let problem = model.problem
             {
                 ProblemView(problem: problem)

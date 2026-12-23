@@ -105,7 +105,7 @@ enum Format
     static func installCommand(bundlePath: String) -> String
     {
         let script = "\(bundlePath)/Contents/Resources/install.sh"
-        return "sudo '\(script.replacingOccurrences(of: "'", with: "'\\''"))'"
+        return "sudo bash '\(script.replacingOccurrences(of: "'", with: "'\\''"))'"
     }
 }
 

@@ -44,7 +44,7 @@ final class LocalReader: @unchecked Sendable
             needsHelper = true
             return nil
         }
-        let new = FanController(hardware: mac, version: Tundra.version)
+        let new = FanController(hardware: mac, version: Tundra.helperVersion)
         if mac.sensorProblem == nil
         {
             controller = new

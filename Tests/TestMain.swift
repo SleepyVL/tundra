@@ -77,6 +77,9 @@ enum TestMain
         compatibilityTests()
         optionTests()
         appTests()
+        releaseTests()
+        updateRuleTests()
+        updaterTests()
         if CommandLine.arguments.count > 1
         {
             helperTests(helper: CommandLine.arguments[1])

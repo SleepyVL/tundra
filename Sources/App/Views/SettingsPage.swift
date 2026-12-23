@@ -5,6 +5,7 @@ struct SettingsPage: View
 {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var preferences: Preferences
+    @EnvironmentObject private var updater: Updater
     @StateObject private var loginItem = LoginItem()
 
     var body: some View
@@ -43,6 +44,23 @@ struct SettingsPage: View
                 {
                     Text(problem)
                         .foregroundStyle(.secondary)
+                }
+            }
+            PageSection("Updates", footer: UpdateWords.promise)
+            {
+                Toggle("Look for new versions", isOn: $updater.isOn)
+                PageRow("Last check", value: UpdateWords.lastCheck(updater.rules.memory.lastCheck))
+                PageRow(UpdateWords.state(updater.rules, answer: updater.answer, isLooking: updater.isLooking))
+                {
+                    HStack
+                    {
+                        if let release = updater.rules.newer
+                        {
+                            Button("Download") { NSWorkspace.shared.open(release.download) }
+                        }
+                        Button("Check Now") { updater.lookNow() }
+                            .disabled(updater.isLooking)
+                    }
                 }
             }
             if !model.isReadingItself

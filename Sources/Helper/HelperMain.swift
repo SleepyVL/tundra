@@ -24,7 +24,7 @@ enum HelperMain
         }
         if options.showVersion
         {
-            print(Tundra.version)
+            print(Tundra.helperVersion)
             exit(0)
         }
         if options.check
@@ -119,7 +119,7 @@ enum HelperMain
             exit(1)
         }
 
-        let controller = FanController(hardware: hardware, version: Tundra.version, otherFanApp: OtherFanApps.running)
+        let controller = FanController(hardware: hardware, version: Tundra.helperVersion, otherFanApp: OtherFanApps.running)
         let service = HelperService(controller: controller, file: SettingsFile(path: options.settingsPath), afterRound: afterRound)
         service.listenForSignals()
         service.prepare()
@@ -147,7 +147,7 @@ enum HelperMain
             service.control.sync { service.finish(code: 1, because: "macOS will not say when it is about to sleep") }
         }
         service.startLoop()
-        Log.note("version \(Tundra.version) ready on \(options.socketPath)\(hardware.isSimulated ? ", with pretend fans" : "")")
+        Log.note("version \(Tundra.helperVersion) ready on \(options.socketPath)\(hardware.isSimulated ? ", with pretend fans" : "")")
 
         Thread.detachNewThread
         {

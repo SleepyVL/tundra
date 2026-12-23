@@ -3,7 +3,8 @@
 Fan control for MacBooks, Intel and Apple silicon, on macOS 12 or newer. It shows the fans and the temperature
 sensors in the menu bar, and lets you pick how the fans behave.
 
-No tracking, no account, no internet connection.
+No tracking and no account. The only thing Tundra uses the internet for is to ask GitHub once a day whether there is a
+newer version, and you can switch that off. The helper, the part that runs as root, never goes online.
 
 It changes how your Mac cools itself, so use it at your own risk.
 
@@ -63,38 +64,78 @@ You need Xcode, or Command Line Tools with the macOS 26 SDK or newer. The app it
 ./build.sh --test   runs the tests
 ```
 
+`Tools/release.sh` runs the tests, builds, checks the signature and makes `build/Tundra-<version>.zip`. It publishes nothing.
+
 Building never installs anything. To try Tundra on any Mac with pretend fans:
 
 ```
 Tools/simulate.sh            the 16-inch 2019
 Tools/simulate.sh m4         another kind of Mac
 Tools/simulate.sh m4 --hot   the same, with a processor stuck too hot
+Tools/simulate.sh m4 --update 9.9   as if Tundra 9.9 were out, without asking GitHub
 Tools/simulate.sh --help     lists every kind
 ```
 
 ## Install
 
 1. Quit Macs Fan Control if you use it. Two fan apps fight over the fans.
-2. Drag `build/Tundra.app` into Applications.
-3. Install the helper, the small program that is allowed to set the fans:
+2. Get `Tundra.app`: unzip it from the [releases page](https://github.com/SleepyVL/tundra/releases), or build it as above.
+3. Drag it into Applications before you open it.
+4. Open Tundra. It lives in the menu bar. If you downloaded it, macOS stops it the first time, see below.
+5. Install the helper, the small program that is allowed to set the fans:
 
    ```
-   sudo /Applications/Tundra.app/Contents/Resources/install.sh
+   sudo bash /Applications/Tundra.app/Contents/Resources/install.sh
    ```
 
-4. Open Tundra. It lives in the menu bar.
-
-A MacBook with no fan needs no helper, so skip steps 1 and 3. If you run the script anyway, it says so and changes nothing.
+A MacBook with no fan needs no helper, so skip steps 1 and 5. If you run the script anyway, it says so and changes nothing.
 It does the same on any Mac whose fans Tundra cannot control, and tells you why.
 
-To update, build again, replace the app and run the same command again. Your settings are kept.
-
 The helper does the work, so your mode carries on with the app closed and after a restart.
+
+### Opening a downloaded copy the first time
+
+Tundra is not signed with a paid Apple developer account, so Apple has not checked it and macOS will not open a downloaded
+copy straight away. If you trust it:
+
+1. Open Tundra. macOS says it cannot check it. Close that message, and do not move Tundra to the Bin.
+2. Open System Settings, Privacy & Security, and scroll down to the line about Tundra.
+3. Choose Open Anyway and confirm. On macOS 12 this is in System Preferences, Security & Privacy, General.
+
+macOS will probably ask this again for each new version you download. A copy you built yourself opens without it.
+
+The install command starts with `sudo bash` because macOS may refuse to run a downloaded script directly. The script puts
+its own copy of the helper in place, without the mark macOS gives to downloads, because the helper has no window in which
+macOS could ask you about it. Running the command is your permission for that.
+
+## Update
+
+A little after it starts, and then once a day, Tundra asks GitHub for the number of the newest version. If there is a newer
+one, a small window asks once whether you want to download it:
+
+- **Download** opens it in your browser. Tundra never replaces itself.
+- **Not Now** closes the window. A line with a Download button stays in the panel and on the Fans page.
+- **Skip This Version** keeps quiet until there is a newer one.
+
+Settings has the switch, the time of the last check and a Check Now button. With the switch off, Tundra only asks when you
+press that button or choose Check for Updates in the Tundra menu.
+
+The question holds nothing about you, your Mac or the version you have. As with every website, GitHub does see the internet
+address it came from.
+
+To put the new version in place:
+
+1. Quit Tundra. The helper keeps your fan mode going.
+2. Replace the app in Applications with the new one and open it, as above.
+3. If Tundra says the helper is old, run the command it shows. Most updates do not need this. Your settings are kept.
+
+Versions before 1.2 cannot tell you about new ones. If you have one of those, look at the
+[releases page](https://github.com/SleepyVL/tundra/releases) yourself this once.
 
 ## Remove
 
 ```
-sudo /Applications/Tundra.app/Contents/Resources/uninstall.sh
+sudo bash /Applications/Tundra.app/Contents/Resources/uninstall.sh
 ```
 
 This gives the fans back to macOS and removes the helper and its settings. Then drag Tundra to the Bin.
@@ -115,7 +156,7 @@ This gives the fans back to macOS and removes the helper and its settings. Then 
 
 | Folder | What is in it |
 |---|---|
-| `Sources/TundraCore` | Settings, the fan curve, the safety rules and the messages. No hardware, no clock. |
+| `Sources/TundraCore` | Settings, the fan curve, the safety rules and the messages. No hardware, no clock. `Updates` in it is for the app only. |
 | `Sources/TundraSMC` | Reads and sets the real fans, and the pretend Macs. |
 | `Sources/Helper` | The program that runs as root and owns the control loop. |
 | `Sources/App` | The menu bar item, its panel and the window. |

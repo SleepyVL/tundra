@@ -9,12 +9,14 @@ final class MenuBarController: NSObject
     private let popover = NSPopover()
     private let model: AppModel
     private let preferences: Preferences
+    private let updater: Updater
     private var changes: AnyCancellable?
 
-    init(model: AppModel, preferences: Preferences, openWindow: @escaping (MainPage) -> Void)
+    init(model: AppModel, preferences: Preferences, updater: Updater, openWindow: @escaping (MainPage) -> Void)
     {
         self.model = model
         self.preferences = preferences
+        self.updater = updater
         super.init()
 
         let popover = self.popover
@@ -23,7 +25,8 @@ final class MenuBarController: NSObject
             popover.close()
             openWindow(page)
         }
-        let content = NSHostingController(rootView: panel.environmentObject(model).environmentObject(preferences))
+        let content = NSHostingController(rootView: panel.environmentObject(model).environmentObject(preferences)
+            .environmentObject(updater))
         if #available(macOS 13.0, *)
         {
             content.sizingOptions = .preferredContentSize
@@ -75,7 +78,7 @@ final class MenuBarController: NSObject
     private func follow()
     {
         draw()
-        changes = model.objectWillChange.merge(with: preferences.objectWillChange).receive(on: DispatchQueue.main).sink
+        changes = model.objectWillChange.merge(with: preferences.objectWillChange, updater.objectWillChange).receive(on: DispatchQueue.main).sink
         { [weak self] in
             MainActor.assumeIsolated
             {

@@ -11,17 +11,26 @@ fi
 
 usage()
 {
-    echo "Usage: Tools/simulate.sh [kind of Mac] [--hot]"
+    echo "Usage: Tools/simulate.sh [kind of Mac] [--hot] [--update <version>]"
     echo "  Kinds: $("$HELPER" --help | sed -n '/--simulate-mac/{n;s/^ *//p;}')"
     echo "  Without one it is intel-2019, the 16-inch 2019 MacBook Pro."
     echo "  --hot   a processor that is stuck too hot"
+    echo "  --update 9.9   as if that version were out, without asking GitHub. Also none and offline."
 }
 
 MAC=""
 HOT=0
-for arg in "$@"; do
+UPDATE=()
+while [ "$#" -gt 0 ]; do
+    arg="$1"
+    shift
     case "$arg" in
         --hot) HOT=1 ;;
+        --update)
+            [ "$#" -gt 0 ] || { echo "--update needs a version." >&2; exit 1; }
+            UPDATE=(--pretend-update "$1")
+            shift
+            ;;
         -h|--help) usage; exit 0 ;;
         -*) echo "Unknown option: $arg" >&2; usage >&2; exit 1 ;;
         *)
@@ -61,4 +70,4 @@ if [ "$RESULT" -eq 0 ]; then
     echo "What the pretend fans are doing: $FOLDER/state.json"
 fi
 
-"$CONTENTS/MacOS/Tundra" --socket "$FOLDER/socket" --pretend "$MAC" --open fans
+"$CONTENTS/MacOS/Tundra" --socket "$FOLDER/socket" --pretend "$MAC" --open fans ${UPDATE[@]+"${UPDATE[@]}"}

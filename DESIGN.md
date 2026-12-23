@@ -1,6 +1,7 @@
 # Tundra
 
-A fan control app for MacBooks. Swift, SwiftUI, no third-party packages, no network, no tracking.
+A fan control app for MacBooks. Swift, SwiftUI, no third-party packages, no tracking. The app
+asks GitHub about new versions and nothing else, the helper has no network at all.
 Runs on macOS 12 and newer, on Intel and Apple silicon.
 
 ## What is known about the hardware
@@ -101,6 +102,37 @@ A sensor's id never lets the app name an SMC key that was not found this way.
 9. If another program keeps changing the target back (3 times in 10 s), the app says so, by name if it is a known fan app. If a
    known one never stops, rule 6 ends it, and then Tundra gives the fans back once and leaves them alone until a mode is chosen.
 10. It loops once a second and writes only when the target or mode read back differs from what is wanted.
+
+## New versions
+
+Only the app looks, never the helper. What decides is in `Sources/TundraCore/Updates`, pure and without a clock, and is not
+compiled into the helper.
+
+- **The question.** One GET to `api.github.com/repos/SleepyVL/tundra/releases/latest`. No cookies, nothing kept on disk, user
+  agent `Tundra`, a fixed language instead of the user's, 15 seconds at most, 1 MB at most, redirects only to `github.com` and
+  `api.github.com`.
+- **When.** 30 seconds after launch, then a day after the last answer, which is remembered across restarts. A timer looks at
+  the wall clock at least every 15 minutes awake, so sleep and a changed clock need nothing special. A last check in the
+  future counts as due. Failures are tried again after 10 minutes, then twice as long each time up to 6 hours, silently.
+- **What counts.** A tag of 1 to 4 plain numbers with or without a `v`, compared as numbers, newer than this app, not a draft
+  or a pre-release. 404 means nothing is published. Both links must be https on `github.com` under
+  `/SleepyVL/tundra/releases/`, or the release is ignored. The first `.zip` is preferred, then the release page.
+- **What is shown.** Only the version, written again from its numbers. No other text from the answer reaches the screen, and
+  nothing from it is ever run. Links go to the default browser. Tundra never replaces itself.
+- **Asking.** Once per version, in a panel that does not activate the app or take the keyboard. Checks by hand are answered in
+  Settings, and the panel then comes forward. Not Now, or closing the panel, leaves the notice. Skip hides it until something
+  newer than the skipped version.
+- **The helper has its own version**, `helperVersion` in `Version.swift`. Raise it whenever anything the helper is built from
+  changes in a way that matters: `Sources/Helper`, `Sources/TundraSMC` or `Sources/TundraCore` outside `Updates`. The app asks
+  people to install the helper again only when that number differs.
+- **Downloaded copies** carry `com.apple.quarantine`. `cp` would hand that mark to the installed helper, which is not
+  notarised, and launchd has nobody to ask. So `install.sh` writes the helper's contents into a new file and checks its
+  signature there, and is started through `bash`.
+- `Tools/privacycheck.sh` runs in every build. The helper may hold no internet call and no web address. The app may use
+  URLSession and hold exactly the one address above.
+- `--pretend-update 9.9` (or `none`, or `offline`) shows all this without the network and saves nothing.
+
+Versions before 1.2 do not look, so they cannot tell anyone.
 
 ## Talking to each other
 

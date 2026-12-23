@@ -32,16 +32,16 @@ for candidate in "$HERE/../Helpers/tundra-helper" "$HERE/build/Tundra.app/Conten
         break
     fi
 done
-[ -n "$SOURCE" ] || stop "The helper is not here. Build Tundra first with ./build.sh. Nothing was changed."
+[ -n "$SOURCE" ] || stop "The helper is not here. Run the copy of this script inside Tundra.app, or build Tundra first with ./build.sh. Nothing was changed."
 
 mkdir -p "/Library/PrivilegedHelperTools"
 NEW_HELPER="$(mktemp "/Library/PrivilegedHelperTools/.$LABEL.XXXXXX")"
 NEW_PLIST="$(mktemp "/Library/LaunchDaemons/.$LABEL.XXXXXX")"
 trap 'rm -f "$NEW_HELPER" "$NEW_PLIST"' EXIT
-cp "$SOURCE" "$NEW_HELPER"
+cat "$SOURCE" > "$NEW_HELPER"
 chown root:wheel "$NEW_HELPER"
 chmod 755 "$NEW_HELPER"
-codesign --verify --strict "$NEW_HELPER" 2>/dev/null || stop "The helper is damaged. Build Tundra again. Nothing was changed."
+codesign --verify --strict "$NEW_HELPER" 2>/dev/null || stop "The helper is damaged. Download or build Tundra again. Nothing was changed."
 VERSION="$("$NEW_HELPER" --version)" || stop "The helper does not run on this Mac. Tundra needs macOS 12 or newer. Nothing was changed."
 
 RESULT=0
@@ -51,7 +51,7 @@ if [ "$RESULT" -eq 1 ] && [[ "$REASON" == *"has no fan"* ]]; then
 elif [ "$RESULT" -eq 1 ] && [ -n "$REASON" ]; then
     stop "$REASON The helper was not installed. Nothing was changed."
 elif [ "$RESULT" -ne 0 ]; then
-    stop "The helper could not look at the fans. Build Tundra again with ./build.sh. Nothing was changed."
+    stop "The helper could not look at the fans. Download or build Tundra again. Nothing was changed."
 fi
 
 cat > "$NEW_PLIST" <<PLIST

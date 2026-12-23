@@ -45,6 +45,7 @@ if grep -rlE 'import IOKit|Date\(\)|DispatchTime|clock_gettime' Sources/TundraCo
 fi
 
 CORE=(Sources/TundraCore/*.swift)
+UPDATES=(Sources/TundraCore/Updates/*.swift)
 SMC=(Sources/TundraSMC/*.swift)
 HELPER=(Sources/Helper/*.swift)
 APP=()
@@ -78,8 +79,9 @@ if [ "$TEST" -eq 1 ]; then
     for file in "${HELPER[@]}"; do
         [ "$(basename "$file")" = "HelperMain.swift" ] || LOGIC+=("$file")
     done
-    compile "$ARCH" build/TundraTests -framework IOKit "${CORE[@]}" "${SMC[@]}" "${LOGIC[@]}" \
-        Sources/App/HelperClient.swift Sources/App/Formatting.swift Sources/App/LocalReader.swift Sources/App/Symbols.swift Tests/*.swift
+    compile "$ARCH" build/TundraTests -framework IOKit "${CORE[@]}" "${UPDATES[@]}" "${SMC[@]}" "${LOGIC[@]}" \
+        Sources/App/HelperClient.swift Sources/App/Formatting.swift Sources/App/LocalReader.swift Sources/App/Symbols.swift \
+        Sources/App/Updater.swift Tests/*.swift
     echo "Running the tests"
     echo
     build/TundraTests build/parts/helper-under-test
@@ -133,7 +135,7 @@ echo "  compiling the helper"
 universal "$CONTENTS/Helpers/$HELPER_NAME" -framework IOKit "${CORE[@]}" "${SMC[@]}" "${HELPER[@]}"
 echo "  compiling the app"
 universal "$CONTENTS/MacOS/$APP_NAME" -framework AppKit -framework SwiftUI -framework ServiceManagement -framework IOKit \
-    "${CORE[@]}" "${SMC[@]}" "${APP[@]}"
+    "${CORE[@]}" "${UPDATES[@]}" "${SMC[@]}" "${APP[@]}"
 rm -rf build/parts
 
 echo "  checking privacy"
@@ -146,4 +148,4 @@ codesign --force --sign - --options runtime "$BUNDLE"
 echo
 echo "Built $BUNDLE"
 echo "Try it with pretend fans:  Tools/simulate.sh"
-echo "Install the helper on a MacBook with fans:  sudo ./install.sh"
+echo "Install the helper on a MacBook with fans:  sudo bash ./install.sh"

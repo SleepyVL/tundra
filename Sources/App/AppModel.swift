@@ -40,7 +40,7 @@ final class AppModel: ObservableObject
 
     var isOldHelper: Bool
     {
-        status.map { $0.helperVersion != Tundra.version } ?? false
+        status?.isFromOldHelper == true
     }
 
     var warnings: [Warning]

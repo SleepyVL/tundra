@@ -121,6 +121,49 @@ struct CommandBox: View
     }
 }
 
+struct NoticeStrip<Actions: View>: View
+{
+    let text: String
+    let symbol: String
+    let colour: Color
+    @ViewBuilder let actions: Actions
+
+    var body: some View
+    {
+        HStack(alignment: .firstTextBaseline, spacing: 8)
+        {
+            Image(systemName: symbol)
+                .foregroundStyle(colour)
+            VStack(alignment: .leading, spacing: 6)
+            {
+                Text(text)
+                    .fixedSize(horizontal: false, vertical: true)
+                actions
+            }
+            Spacer(minLength: 0)
+        }
+        .font(.callout)
+        .padding(10)
+        .background(colour.opacity(0.12), in: .rect(cornerRadius: 10))
+        .accessibilityElement(children: .contain)
+    }
+}
+
+struct UpdateNotice: View
+{
+    let release: Release
+    let current: ReleaseVersion
+
+    var body: some View
+    {
+        NoticeStrip(text: "\(UpdateWords.title(release.version)). \(UpdateWords.have(current))", symbol: "arrow.down.circle", colour: .accentColor)
+        {
+            Button("Download") { NSWorkspace.shared.open(release.download) }
+                .controlSize(.small)
+        }
+    }
+}
+
 struct WarningList: View
 {
     @EnvironmentObject private var model: AppModel
@@ -138,7 +181,7 @@ struct WarningList: View
         }
         if model.isOldHelper, let command = model.installCommand
         {
-            strip("The helper is version \(model.status?.helperVersion ?? "?") and the app is \(Tundra.version). Run this in Terminal to update it:",
+            strip("The helper is version \(model.status?.helperVersion ?? "?") and this app needs \(Tundra.helperVersion). Run this in Terminal to update it:",
                   symbol: "arrow.down.circle", colour: .orange, canTryAgain: false)
             CommandBox(command: command)
         }
@@ -146,26 +189,14 @@ struct WarningList: View
 
     private func strip(_ text: String, symbol: String, colour: Color, canTryAgain: Bool) -> some View
     {
-        HStack(alignment: .firstTextBaseline, spacing: 8)
+        NoticeStrip(text: text, symbol: symbol, colour: colour)
         {
-            Image(systemName: symbol)
-                .foregroundStyle(colour)
-            VStack(alignment: .leading, spacing: 6)
+            if canTryAgain
             {
-                Text(text)
-                    .fixedSize(horizontal: false, vertical: true)
-                if canTryAgain
-                {
-                    Button("Try again") { model.tryAgain() }
-                        .controlSize(.small)
-                }
+                Button("Try again") { model.tryAgain() }
+                    .controlSize(.small)
             }
-            Spacer(minLength: 0)
         }
-        .font(.callout)
-        .padding(10)
-        .background(colour.opacity(0.12), in: .rect(cornerRadius: 10))
-        .accessibilityElement(children: .contain)
     }
 
     private func colour(_ kind: Warning.Kind) -> Color
