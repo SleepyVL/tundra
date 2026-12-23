@@ -127,3 +127,7 @@ This gives the fans back to macOS and removes the helper and its settings. Then 
 
 What Tundra knows about setting the fans on M1 to M5 comes from the research in
 [macos-smc-fan](https://github.com/agoodkind/macos-smc-fan).
+
+## Licence
+
+MIT, see [LICENSE](LICENSE).
